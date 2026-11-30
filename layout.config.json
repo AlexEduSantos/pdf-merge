@@ -1,0 +1,55 @@
+{
+  "page": {
+    "width": 595.28,
+    "height": 841.89
+  },
+  "header": {
+    "height": 130,
+    "marginTopBelowHeader": 16,
+    "marginBottom": 20,
+    "marginLeft": 20,
+    "marginRight": 20
+  },
+  "cover": {
+    "editionText": {
+      "x": 297.64,
+      "y": 320,
+      "fontSize": 20,
+      "color": "#FFFFFF",
+      "align": "center"
+    },
+    "dateText": {
+      "x": 297.64,
+      "y": 288,
+      "fontSize": 14,
+      "color": "#E2E8F0",
+      "align": "center"
+    }
+  },
+  "contentHeader": {
+    "subtitleText": {
+      "x": 24,
+      "y": 732,
+      "fontSize": 9.5,
+      "color": "#334155",
+      "align": "left"
+    },
+    "pageNumberText": {
+      "x": 571.28,
+      "y": 732,
+      "fontSize": 10,
+      "color": "#0F172A",
+      "align": "right"
+    }
+  },
+  "toc": {
+    "title": "SUMÁRIO",
+    "titleFontSize": 16,
+    "categoryFontSize": 11.5,
+    "itemTitleFontSize": 10,
+    "itemDescriptionFontSize": 8.5,
+    "lineHeight": 14,
+    "categorySpacing": 14,
+    "itemSpacing": 8
+  }
+}
