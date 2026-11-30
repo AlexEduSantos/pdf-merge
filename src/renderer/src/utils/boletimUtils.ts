@@ -48,48 +48,70 @@ export function buildMunicipalityHeaderText(formattedDate: string, editionNumber
   return `Telêmaco Borba, ${formattedDate} - Edição ${editionNumber}`
 }
 
+export interface PaginationStructureOptions {
+  includeCover?: boolean
+  includeToc?: boolean
+}
+
 /**
  * Calcula rapidamente o intervalo `startPage`/`endPage` de cada documento na UI
- * considerando Capa (pág. 1) + Sumário dinâmico (estimado em blocos por altura).
+ * considerando Capa (opcional) + Sumário dinâmico (opcional, estimado em blocos por altura).
  */
-export function computeQueuePagination(documents: DocumentItem[]): {
+export function computeQueuePagination(
+  documents: DocumentItem[],
+  options: PaginationStructureOptions = {}
+): {
   documents: DocumentItem[]
+  coverPageCount: number
   tocPageCount: number
   totalPages: number
 } {
+  const includeCover = options.includeCover ?? true
+  const includeToc = options.includeToc ?? true
+  const coverPageCount = includeCover ? 1 : 0
+
   if (documents.length === 0) {
-    return { documents: [], tocPageCount: 1, totalPages: 2 }
-  }
-
-  // Estimativa de linhas do sumário compatível com layout.config.json (altura útil ~675 pt)
-  const usableHeight = 640
-  let usedHeight = 30 // Título SUMÁRIO
-  let tocPages = 1
-  let lastCategory = ''
-
-  for (const doc of documents) {
-    const cat = doc.category.trim() || 'Outros'
-    let itemHeight = 22
-    if (doc.description && doc.description.trim().length > 0) {
-      itemHeight += Math.ceil(doc.description.length / 75) * 12
-    }
-    if (doc.title.length > 65) {
-      itemHeight += Math.floor(doc.title.length / 65) * 14
-    }
-    if (cat !== lastCategory) {
-      itemHeight += 24
-      lastCategory = cat
-    }
-
-    if (usedHeight + itemHeight > usableHeight) {
-      tocPages += 1
-      usedHeight = itemHeight
-    } else {
-      usedHeight += itemHeight
+    const tocPageCount = includeToc ? 1 : 0
+    return {
+      documents: [],
+      coverPageCount,
+      tocPageCount,
+      totalPages: coverPageCount + tocPageCount
     }
   }
 
-  let cursor = 1 + tocPages + 1
+  let tocPages = 0
+  if (includeToc) {
+    // Estimativa de linhas do sumário compatível com layout.config.json (altura útil ~675 pt)
+    const usableHeight = 640
+    let usedHeight = 30 // Título SUMÁRIO
+    tocPages = 1
+    let lastCategory = ''
+
+    for (const doc of documents) {
+      const cat = doc.category.trim() || 'Outros'
+      let itemHeight = 22
+      if (doc.description && doc.description.trim().length > 0) {
+        itemHeight += Math.ceil(doc.description.length / 75) * 12
+      }
+      if (doc.title.length > 65) {
+        itemHeight += Math.floor(doc.title.length / 65) * 14
+      }
+      if (cat !== lastCategory) {
+        itemHeight += 24
+        lastCategory = cat
+      }
+
+      if (usedHeight + itemHeight > usableHeight) {
+        tocPages += 1
+        usedHeight = itemHeight
+      } else {
+        usedHeight += itemHeight
+      }
+    }
+  }
+
+  let cursor = coverPageCount + tocPages + 1
   const paginated = documents.map((doc) => {
     const count = Math.max(1, doc.pageCount)
     const startPage = cursor
@@ -104,6 +126,7 @@ export function computeQueuePagination(documents: DocumentItem[]): {
 
   return {
     documents: paginated,
+    coverPageCount,
     tocPageCount: tocPages,
     totalPages: cursor - 1
   }

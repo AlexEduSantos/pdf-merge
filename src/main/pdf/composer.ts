@@ -133,30 +133,46 @@ export async function composeBoletimPdf(options: ComposeOptions): Promise<Uint8A
   const measureWidth: TextWidthMeasurer = (text, fontSize, isBold) =>
     (isBold ? fontBold : fontRegular).widthOfTextAtSize(text, fontSize)
 
-  // Carrega templates vetoriais
-  const coverTemplateBytes = readFileSync(getTemplatePath('capa-template.pdf'))
-  const headerTemplateBytes = readFileSync(getTemplatePath('cabecalho-template.pdf'))
+  const includeCover = options.metadata.includeCover ?? true
+  const includeToc = options.metadata.includeToc ?? true
 
-  const coverTemplateDoc = await PDFDocument.load(coverTemplateBytes)
-  const headerTemplateDoc = await PDFDocument.load(headerTemplateBytes)
+  // 1. Capa (opcional — Página 1 sem número de página impresso)
+  if (includeCover) {
+    const coverTemplateBytes = readFileSync(getTemplatePath('capa-template.pdf'))
+    const coverTemplateDoc = await PDFDocument.load(coverTemplateBytes)
+    const [embeddedCover] = await pdfDoc.embedPages([coverTemplateDoc.getPage(0)])
 
-  const [copiedCoverPage] = await pdfDoc.copyPages(coverTemplateDoc, [0])
-  const [embeddedHeader] = await pdfDoc.embedPages([headerTemplateDoc.getPage(0)])
-
-  // 1. Página 1 — Capa (sem número de página impresso)
-  const coverPage = pdfDoc.addPage(copiedCoverPage)
-  const editionLabel = `Edição nº ${options.metadata.editionNumber}`
-  drawAlignedText(coverPage, editionLabel, layout.cover.editionText, fontBold)
-  drawAlignedText(coverPage, options.metadata.formattedDate, layout.cover.dateText, fontRegular)
+    const coverPage = pdfDoc.addPage([pageWidth, pageHeight])
+    coverPage.drawPage(embeddedCover, {
+      x: 0,
+      y: 0,
+      width: pageWidth,
+      height: pageHeight
+    })
+    const editionLabel = `Edição nº ${options.metadata.editionNumber}`
+    drawAlignedText(coverPage, editionLabel, layout.cover.editionText, fontBold)
+    drawAlignedText(coverPage, options.metadata.formattedDate, layout.cover.dateText, fontRegular)
+  }
 
   // 2. Cálculo Two-Pass do Sumário e Paginação
-  const twoPass = calculateTwoPassLayout(options.documents, layout, measureWidth)
+  const twoPass = calculateTwoPassLayout(options.documents, layout, measureWidth, {
+    includeCover,
+    includeToc
+  })
+
+  const needsHeader = twoPass.tocPages.length > 0 || twoPass.documents.length > 0
+  let embeddedHeader: Awaited<ReturnType<PDFDocument['embedPages']>>[number] | undefined
+  if (needsHeader) {
+    const headerTemplateBytes = readFileSync(getTemplatePath('cabecalho-template.pdf'))
+    const headerTemplateDoc = await PDFDocument.load(headerTemplateBytes)
+    ;[embeddedHeader] = await pdfDoc.embedPages([headerTemplateDoc.getPage(0)])
+  }
 
   const subtitle =
     options.metadata.municipalityHeaderText ||
     `Telêmaco Borba, ${options.metadata.formattedDate} - Edição ${options.metadata.editionNumber}`
 
-  // 3. Páginas 2..N — Sumário Dinâmico
+  // 3. Sumário Dinâmico (opcional)
   const marginLeft = layout.header.marginLeft
   const marginRight = layout.header.marginRight
   const rightEdgeX = pageWidth - marginRight
@@ -165,12 +181,14 @@ export async function composeBoletimPdf(options: ComposeOptions): Promise<Uint8A
     const tocPage = pdfDoc.addPage([pageWidth, pageHeight])
 
     // Camada 2: Cabeçalho Vetorial
-    tocPage.drawPage(embeddedHeader, {
-      x: 0,
-      y: 0,
-      width: pageWidth,
-      height: pageHeight
-    })
+    if (embeddedHeader) {
+      tocPage.drawPage(embeddedHeader, {
+        x: 0,
+        y: 0,
+        width: pageWidth,
+        height: pageHeight
+      })
+    }
 
     // Camada 3: Subtítulo e número da página
     drawContentHeaderTexts(
@@ -183,6 +201,10 @@ export async function composeBoletimPdf(options: ComposeOptions): Promise<Uint8A
     )
 
     // Conteúdo do Sumário
+    const tocTitleColor = layout.toc.color
+      ? parseHexColor(layout.toc.color)
+      : rgb(0.06, 0.16, 0.35)
+
     for (const item of tocPageLayout.items) {
       if (item.kind === 'title') {
         tocPage.drawText(item.text, {
@@ -190,7 +212,7 @@ export async function composeBoletimPdf(options: ComposeOptions): Promise<Uint8A
           y: item.y,
           size: item.fontSize,
           font: fontBold,
-          color: rgb(0.06, 0.16, 0.35)
+          color: tocTitleColor
         })
       } else if (item.kind === 'category') {
         tocPage.drawText(item.text.toUpperCase(), {
@@ -208,7 +230,7 @@ export async function composeBoletimPdf(options: ComposeOptions): Promise<Uint8A
           y: item.y,
           size: layout.toc.itemTitleFontSize,
           font: fontBold,
-          color: rgb(0.06, 0.16, 0.35)
+          color: tocTitleColor
         })
 
         let lineY = item.y
@@ -287,12 +309,14 @@ export async function composeBoletimPdf(options: ComposeOptions): Promise<Uint8A
       }
 
       // Camada 2 (Cabeçalho Vetorial): cabecalho-template.pdf sobreposto
-      outPage.drawPage(embeddedHeader, {
-        x: 0,
-        y: 0,
-        width: pageWidth,
-        height: pageHeight
-      })
+      if (embeddedHeader) {
+        outPage.drawPage(embeddedHeader, {
+          x: 0,
+          y: 0,
+          width: pageWidth,
+          height: pageHeight
+        })
+      }
 
       // Camada 3 (Textos Dinâmicos): Subtítulo + Número da página
       drawContentHeaderTexts(

@@ -26,8 +26,8 @@ Muitos arquivos oriundos de secretarias possuem assinaturas digitais (ICP-Brasil
      - Normalizar `CropBox` e `MediaBox`.
 2. **Etapa 2 — Composição Geométrica e Tipográfica (`pdf-lib`):**
    - Cria documento A4 Retrato (`595.28 x 841.89 pt`).
-   - Renderiza Capa (Página 1, sem número).
-   - Calcula quantidade exata de páginas do Sumário em duas passadas (*Two-Pass Layout*) para garantir que a adição de uma 2ª página de sumário desloque corretamente o `startPage` de todos os documentos.
+   - Renderiza Capa (Página 1, sem número) quando `includeCover` estiver habilitado.
+   - Quando `includeToc` estiver habilitado, calcula quantidade exata de páginas do Sumário em duas passadas (*Two-Pass Layout*) para garantir que a adição de uma 2ª página de sumário desloque corretamente o `startPage` de todos os documentos.
    - Incorpora cada página sanitizada como `PDFEmbeddedPage` aplicando escala proporcional e alinhamento `bottom-center`, sobrepondo o template vetorial do cabeçalho e textos dinâmicos.
 3. **Etapa 3 — Otimização Final para Web (Ghostscript Post-pass):**
    - Aplica compressão de imagens conforme perfil escolhido (`-dPDFSETTINGS=/ebook` com downsampling bicúbico para `150 DPI` no modo Web, ou `/printer` `300 DPI` no modo Alta Qualidade), mantendo fontes e brasões vetoriais 100% nítidos.

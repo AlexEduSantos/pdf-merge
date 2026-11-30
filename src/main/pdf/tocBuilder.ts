@@ -33,10 +33,19 @@ export type TocRenderLine =
       height: number
     }
 
+export interface TwoPassLayoutOptions {
+  /** Incluir página de Capa (padrão: true) */
+  includeCover?: boolean
+  /** Incluir páginas de Sumário (padrão: true) */
+  includeToc?: boolean
+}
+
 export interface TwoPassLayoutResult {
+  /** Quantidade de páginas de Capa (0 ou 1) */
+  coverPageCount: number
   /** Quantidade total de páginas ocupadas pelo Sumário */
   tocPageCount: number
-  /** Página inicial dos Atos Oficiais (1 + tocPageCount + 1) */
+  /** Página inicial dos Atos Oficiais (coverPageCount + tocPageCount + 1) */
   firstContentPage: number
   /** Total de páginas do Boletim completo */
   totalPages: number
@@ -119,7 +128,8 @@ export function sortDocumentsByCategory(
 function buildTocPages(
   entries: TocEntry[],
   layout: Partial<LayoutConfig>,
-  measureWidth: TextWidthMeasurer
+  measureWidth: TextWidthMeasurer,
+  startPageNumber: number
 ): TocPageLayout[] {
   const contentBox = calculateContentBox(layout)
   const pageHeight = layout.page?.height ?? 841.89
@@ -147,7 +157,7 @@ function buildTocPages(
   const textMaxWidth = pageWidth - marginLeft - marginRight - 55
 
   const pages: TocPageLayout[] = []
-  let currentPageNumber = 2 // Página 1 é sempre a Capa
+  let currentPageNumber = startPageNumber
   let currentItems: TocRenderLine[] = [
     {
       kind: 'title',
@@ -259,19 +269,25 @@ function buildTocPages(
 
 /**
  * Algoritmo de cálculo de paginação em duas passadas (Two-Pass Layout):
- * - Página 1: Capa (sem número impresso)
- * - Página 2..N: Sumário agrupado por Categoria
- * - Página N+1..M: Atos Oficiais (cada documento inicia obrigatoriamente em nova página)
+ * - Capa (opcional): Página 1 (sem número impresso)
+ * - Sumário (opcional): Páginas agrupadas por Categoria iniciando após a capa (ou na pág. 1)
+ * - Atos Oficiais: cada documento inicia obrigatoriamente em nova página
  */
 export function calculateTwoPassLayout(
   documents: DocumentItem[],
   layout: Partial<LayoutConfig> = {},
-  measureWidth: TextWidthMeasurer = defaultTextWidthMeasurer
+  measureWidth: TextWidthMeasurer = defaultTextWidthMeasurer,
+  options: TwoPassLayoutOptions = {}
 ): TwoPassLayoutResult {
+  const includeCover = options.includeCover ?? true
+  const includeToc = options.includeToc ?? true
+  const coverPageCount = includeCover ? 1 : 0
+  const tocStartPage = coverPageCount + 1
+
   const computeWithTocCount = (
     estimatedTocPages: number
   ): { paginatedDocs: DocumentItem[]; entries: TocEntry[]; lastPage: number } => {
-    let nextPage = 1 + estimatedTocPages + 1 // Capa (1) + Sumário (N) + 1
+    let nextPage = coverPageCount + estimatedTocPages + 1
     const paginatedDocs: DocumentItem[] = []
     const entries: TocEntry[] = []
 
@@ -300,26 +316,42 @@ export function calculateTwoPassLayout(
     return { paginatedDocs, entries, lastPage: nextPage - 1 }
   }
 
+  if (!includeToc) {
+    const finalResult = computeWithTocCount(0)
+    const firstContentPage = coverPageCount + 1
+    const totalPages = documents.length > 0 ? finalResult.lastPage : coverPageCount
+
+    return {
+      coverPageCount,
+      tocPageCount: 0,
+      firstContentPage,
+      totalPages,
+      documents: finalResult.paginatedDocs,
+      tocPages: []
+    }
+  }
+
   // Passada 1: assume 1 página de sumário para medir quantas páginas o sumário realmente ocupa
   const pass1 = computeWithTocCount(1)
-  const tocPagesPass1 = buildTocPages(pass1.entries, layout, measureWidth)
+  const tocPagesPass1 = buildTocPages(pass1.entries, layout, measureWidth, tocStartPage)
   let tocPageCount = tocPagesPass1.length
 
   // Passada 2 (e eventual convergência caso a mudança de dígitos altere a quebra)
   let finalResult = computeWithTocCount(tocPageCount)
-  let finalTocPages = buildTocPages(finalResult.entries, layout, measureWidth)
+  let finalTocPages = buildTocPages(finalResult.entries, layout, measureWidth, tocStartPage)
 
   if (finalTocPages.length !== tocPageCount) {
     tocPageCount = finalTocPages.length
     finalResult = computeWithTocCount(tocPageCount)
-    finalTocPages = buildTocPages(finalResult.entries, layout, measureWidth)
+    finalTocPages = buildTocPages(finalResult.entries, layout, measureWidth, tocStartPage)
   }
 
-  const firstContentPage = 1 + tocPageCount + 1
+  const firstContentPage = coverPageCount + tocPageCount + 1
   const totalPages =
-    documents.length > 0 ? finalResult.lastPage : 1 + tocPageCount
+    documents.length > 0 ? finalResult.lastPage : coverPageCount + tocPageCount
 
   return {
+    coverPageCount,
     tocPageCount,
     firstContentPage,
     totalPages,

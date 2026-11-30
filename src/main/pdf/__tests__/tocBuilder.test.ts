@@ -70,4 +70,70 @@ describe('tocBuilder - calculateTwoPassLayout', () => {
 
     expect(sorted.map((d) => d.id)).toEqual(['b', 'd', 'a', 'c'])
   })
+
+  it('recalcula paginação sem Capa (Sumário inicia na pág. 1, Atos na pág. 2+)', () => {
+    const docs = [
+      makeDoc('1', 'Poder Executivo', 2),
+      makeDoc('2', 'Atos do Legislativo', 3)
+    ]
+
+    const result = calculateTwoPassLayout(docs, {}, undefined, {
+      includeCover: false,
+      includeToc: true
+    })
+
+    expect(result.coverPageCount).toBe(0)
+    expect(result.tocPageCount).toBe(1)
+    expect(result.tocPages[0].pageNumber).toBe(1)
+    expect(result.firstContentPage).toBe(2)
+    expect(result.totalPages).toBe(6) // 1 sumário + 2 + 3
+    expect(result.documents[0].startPage).toBe(2)
+    expect(result.documents[0].endPage).toBe(3)
+    expect(result.documents[1].startPage).toBe(4)
+    expect(result.documents[1].endPage).toBe(6)
+  })
+
+  it('recalcula paginação sem Sumário (Capa = 1, Atos iniciam na pág. 2)', () => {
+    const docs = [
+      makeDoc('1', 'Poder Executivo', 2),
+      makeDoc('2', 'Atos do Legislativo', 3)
+    ]
+
+    const result = calculateTwoPassLayout(docs, {}, undefined, {
+      includeCover: true,
+      includeToc: false
+    })
+
+    expect(result.coverPageCount).toBe(1)
+    expect(result.tocPageCount).toBe(0)
+    expect(result.tocPages).toHaveLength(0)
+    expect(result.firstContentPage).toBe(2)
+    expect(result.totalPages).toBe(6) // 1 capa + 2 + 3
+    expect(result.documents[0].startPage).toBe(2)
+    expect(result.documents[0].endPage).toBe(3)
+    expect(result.documents[1].startPage).toBe(4)
+    expect(result.documents[1].endPage).toBe(6)
+  })
+
+  it('recalcula paginação sem Capa e sem Sumário (Atos iniciam na pág. 1)', () => {
+    const docs = [
+      makeDoc('1', 'Poder Executivo', 2),
+      makeDoc('2', 'Atos do Legislativo', 3)
+    ]
+
+    const result = calculateTwoPassLayout(docs, {}, undefined, {
+      includeCover: false,
+      includeToc: false
+    })
+
+    expect(result.coverPageCount).toBe(0)
+    expect(result.tocPageCount).toBe(0)
+    expect(result.tocPages).toHaveLength(0)
+    expect(result.firstContentPage).toBe(1)
+    expect(result.totalPages).toBe(5) // 2 + 3
+    expect(result.documents[0].startPage).toBe(1)
+    expect(result.documents[0].endPage).toBe(2)
+    expect(result.documents[1].startPage).toBe(3)
+    expect(result.documents[1].endPage).toBe(5)
+  })
 })

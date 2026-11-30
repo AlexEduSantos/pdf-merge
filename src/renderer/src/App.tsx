@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { arrayMove } from '@dnd-kit/sortable'
 import { CheckCircle2, Loader2, X } from 'lucide-react'
 import {
@@ -8,11 +8,12 @@ import {
   type EditionMetadata,
   type ExportProfile,
   type ExportProgress,
-  type ImportedPdfInfo
+  type ImportedPdfInfo,
+  type ThemePreference
 } from '@shared/types'
 import { DocumentQueue } from './components/DocumentQueue'
-import { HeaderBar } from './components/HeaderBar'
 import { LivePreview } from './components/LivePreview'
+import { TopMenuBar } from './components/TopMenuBar'
 import {
   buildMunicipalityHeaderText,
   computeQueuePagination,
@@ -29,7 +30,9 @@ function createInitialMetadata(): EditionMetadata {
     editionNumber,
     publicationDate,
     formattedDate,
-    municipalityHeaderText: buildMunicipalityHeaderText(formattedDate, editionNumber)
+    municipalityHeaderText: buildMunicipalityHeaderText(formattedDate, editionNumber),
+    includeCover: true,
+    includeToc: true
   }
 }
 
@@ -46,23 +49,66 @@ function toDocumentItems(items: ImportedPdfInfo[]): DocumentItem[] {
   }))
 }
 
+const THEME_STORAGE_KEY = 'boletim-theme-preference'
+
+function getInitialTheme(): ThemePreference {
+  const stored = window.localStorage.getItem(THEME_STORAGE_KEY)
+  if (stored === 'light' || stored === 'dark' || stored === 'system') {
+    return stored
+  }
+  return 'system'
+}
+
 export function App(): React.JSX.Element {
   const [metadata, setMetadata] = useState<EditionMetadata>(createInitialMetadata)
   const [documents, setDocuments] = useState<DocumentItem[]>([])
   const [projectFilePath, setProjectFilePath] = useState<string | undefined>(undefined)
-  const [exportProfile, setExportProfile] = useState<ExportProfile>('web')
+  const [theme, setTheme] = useState<ThemePreference>(getInitialTheme)
 
   const [previewBytes, setPreviewBytes] = useState<Uint8Array | null>(null)
   const [isGeneratingPreview, setIsGeneratingPreview] = useState(false)
   const [previewError, setPreviewError] = useState<string | null>(null)
+  const previewRequestIdRef = useRef(0)
 
   const [isExporting, setIsExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null)
   const [statusBanner, setStatusBanner] = useState<string | null>(null)
 
-  const pagination = useMemo(() => computeQueuePagination(documents), [documents])
+  // Aplica o tema (light / dark / system) no <html> e na titleBarOverlay do Electron
+  useEffect(() => {
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme)
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
+
+    const applyTheme = (): void => {
+      const resolved: 'light' | 'dark' =
+        theme === 'system' ? (mediaQuery.matches ? 'dark' : 'light') : theme
+      document.documentElement.classList.toggle('dark', resolved === 'dark')
+      void window.boletimApi.setTitleBarTheme(resolved)
+    }
+
+    applyTheme()
+    mediaQuery.addEventListener('change', applyTheme)
+    return () => mediaQuery.removeEventListener('change', applyTheme)
+  }, [theme])
+
+  const includeCover = metadata.includeCover ?? true
+  const includeToc = metadata.includeToc ?? true
+
+  const pagination = useMemo(
+    () => computeQueuePagination(documents, { includeCover, includeToc }),
+    [documents, includeCover, includeToc]
+  )
 
   const refreshPreview = useCallback(async () => {
+    const requestId = ++previewRequestIdRef.current
+    const hasAvailableDocs = pagination.documents.some((doc) => !doc.fileMissing)
+    if (!includeCover && !includeToc && !hasAvailableDocs) {
+      setPreviewError(null)
+      setPreviewBytes(null)
+      setIsGeneratingPreview(false)
+      return
+    }
+
     setIsGeneratingPreview(true)
     setPreviewError(null)
     try {
@@ -70,13 +116,18 @@ export function App(): React.JSX.Element {
         metadata,
         documents: pagination.documents
       })
-      setPreviewBytes(bytes)
+      if (requestId !== previewRequestIdRef.current) return
+      setPreviewBytes(bytes.byteLength > 0 ? bytes : null)
     } catch (err) {
+      if (requestId !== previewRequestIdRef.current) return
+      console.error('[App] Falha ao gerar pré-visualização:', err)
       setPreviewError(err instanceof Error ? err.message : 'Falha ao gerar pré-visualização')
     } finally {
-      setIsGeneratingPreview(false)
+      if (requestId === previewRequestIdRef.current) {
+        setIsGeneratingPreview(false)
+      }
     }
-  }, [metadata, pagination.documents])
+  }, [metadata, pagination.documents, includeCover, includeToc])
 
   // Atualiza preview automaticamente com debounce ao alterar metadados ou documentos
   useEffect(() => {
@@ -164,7 +215,20 @@ export function App(): React.JSX.Element {
     setDocuments((prev) => prev.filter((doc) => doc.id !== id))
   }
 
-  const handleSaveProject = async (): Promise<void> => {
+  const handleNewProject = useCallback((): void => {
+    if (
+      documents.length > 0 &&
+      !window.confirm('Iniciar um novo projeto? Os documentos atuais da fila serão removidos.')
+    ) {
+      return
+    }
+    setMetadata(createInitialMetadata())
+    setDocuments([])
+    setProjectFilePath(undefined)
+    setStatusBanner('Novo projeto iniciado.')
+  }, [documents.length])
+
+  const handleSaveProject = useCallback(async (): Promise<void> => {
     const project: BoletimProject = {
       version: '1.0.0',
       metadata,
@@ -179,13 +243,17 @@ export function App(): React.JSX.Element {
       setProjectFilePath(result.filePath)
       setStatusBanner(`Projeto salvo em: ${result.filePath}`)
     }
-  }
+  }, [metadata, pagination.documents, projectFilePath])
 
-  const handleOpenProject = async (): Promise<void> => {
+  const handleOpenProject = useCallback(async (): Promise<void> => {
     const result = await window.boletimApi.loadProject()
     if (result.canceled || !result.project) return
 
-    setMetadata(result.project.metadata)
+    setMetadata({
+      ...result.project.metadata,
+      includeCover: result.project.metadata.includeCover ?? true,
+      includeToc: result.project.metadata.includeToc ?? true
+    })
     setDocuments(result.project.documents)
     setProjectFilePath(result.filePath)
 
@@ -197,9 +265,9 @@ export function App(): React.JSX.Element {
     } else {
       setStatusBanner(`Projeto carregado: ${result.filePath}`)
     }
-  }
+  }, [])
 
-  const handleExportPdf = async (): Promise<void> => {
+  const handleExportPdf = async (profile: ExportProfile): Promise<void> => {
     setIsExporting(true)
     setExportProgress({
       stage: 'sanitizing',
@@ -211,7 +279,7 @@ export function App(): React.JSX.Element {
       const result = await window.boletimApi.exportFinal({
         metadata,
         documents: pagination.documents,
-        profile: exportProfile
+        profile
       })
       if (!result.canceled && result.filePath) {
         const gsNote = result.usedGhostscript
@@ -229,44 +297,69 @@ export function App(): React.JSX.Element {
     }
   }
 
+  // Atalhos de teclado do menu Arquivos (Ctrl+N, Ctrl+O, Ctrl+S)
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (!(event.ctrlKey || event.metaKey)) return
+      const key = event.key.toLowerCase()
+      if (key === 'n') {
+        event.preventDefault()
+        handleNewProject()
+      } else if (key === 'o') {
+        event.preventDefault()
+        void handleOpenProject()
+      } else if (key === 's') {
+        event.preventDefault()
+        void handleSaveProject()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [handleNewProject, handleOpenProject, handleSaveProject])
+
   return (
-    <div className="flex h-screen flex-col bg-slate-100 text-slate-900">
-      <HeaderBar
-        metadata={metadata}
-        onChangeMetadata={setMetadata}
-        onDateChange={handleDateChange}
-        onEditionChange={handleEditionChange}
-        exportProfile={exportProfile}
-        onChangeExportProfile={setExportProfile}
+    <div className="flex h-screen flex-col bg-slate-100 text-slate-900 dark:bg-zinc-950 dark:text-zinc-100">
+      <TopMenuBar
+        editionNumber={metadata.editionNumber}
+        projectFilePath={projectFilePath}
+        hasDocuments={documents.length > 0}
+        isExporting={isExporting}
+        theme={theme}
+        onChangeTheme={setTheme}
+        onNewProject={handleNewProject}
         onOpenProject={() => void handleOpenProject()}
         onSaveProject={() => void handleSaveProject()}
-        onExportPdf={() => void handleExportPdf()}
-        isExporting={isExporting}
-        hasDocuments={documents.length > 0}
-        projectFilePath={projectFilePath}
+        onExportPdf={(profile) => void handleExportPdf(profile)}
+        onQuit={() => void window.boletimApi.quitApp()}
       />
 
       {statusBanner && (
-        <div className="flex items-center justify-between border-b border-blue-200 bg-blue-50 px-4 py-2 text-xs text-blue-900">
+        <div className="flex items-center justify-between border-b border-blue-200 bg-blue-50 px-4 py-2 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-200">
           <span className="flex items-center gap-2 font-medium">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-blue-700" />
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-blue-700 dark:text-blue-400" />
             {statusBanner}
           </span>
           <button
             type="button"
             onClick={() => setStatusBanner(null)}
-            className="rounded p-0.5 text-blue-700 hover:bg-blue-100"
+            className="rounded p-0.5 text-blue-700 hover:bg-blue-100 dark:text-blue-300 dark:hover:bg-blue-900/60"
           >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {/* Split Workspace: Fila à esquerda | Preview à direita */}
+      {/* Split Workspace: Configuração + Fila à esquerda | Preview à direita */}
       <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
         <div className="min-h-0 lg:col-span-5 xl:col-span-5">
           <DocumentQueue
+            metadata={metadata}
+            onChangeMetadata={setMetadata}
+            onDateChange={handleDateChange}
+            onEditionChange={handleEditionChange}
             documents={pagination.documents}
+            includeCover={includeCover}
+            includeToc={includeToc}
             tocPageCount={pagination.tocPageCount}
             totalPages={pagination.totalPages}
             onAddFilesClick={() => void handleAddFilesClick()}
@@ -284,6 +377,7 @@ export function App(): React.JSX.Element {
             pdfBytes={previewBytes}
             isGenerating={isGeneratingPreview}
             error={previewError}
+            includeCover={includeCover}
             tocPageCount={pagination.tocPageCount}
             onRefresh={() => void refreshPreview()}
           />
@@ -293,15 +387,19 @@ export function App(): React.JSX.Element {
       {/* Modal de Progresso de Exportação */}
       {isExporting && exportProgress && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:border dark:border-zinc-800 dark:bg-zinc-900">
             <div className="flex items-center gap-3">
-              <Loader2 className="h-5 w-5 animate-spin text-blue-700" />
-              <h3 className="text-sm font-bold text-slate-900">Exportando Boletim Oficial</h3>
+              <Loader2 className="h-5 w-5 animate-spin text-blue-700 dark:text-blue-400" />
+              <h3 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
+                Exportando Boletim Oficial
+              </h3>
             </div>
-            <p className="mt-3 text-xs text-slate-600">{exportProgress.message}</p>
-            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-200">
+            <p className="mt-3 text-xs text-slate-600 dark:text-zinc-400">
+              {exportProgress.message}
+            </p>
+            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-zinc-800">
               <div
-                className="h-full bg-blue-700 transition-all duration-300"
+                className="h-full bg-blue-700 transition-all duration-300 dark:bg-blue-500"
                 style={{
                   width: `${
                     exportProgress.total > 0

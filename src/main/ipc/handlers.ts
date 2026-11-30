@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -19,6 +19,7 @@ import { optimizePdfForProfile } from '../pdf/optimizer'
 import { sanitizePdf } from '../pdf/sanitizer'
 import { inspectPdfFile } from '../utils/fileSanitizer'
 import { hasGhostscriptBinary } from '../utils/ghostscript'
+import { logger } from '../utils/logger'
 
 const previewSanitizedCache = new Map<string, { mtimeMs: number; sanitizedPath: string }>()
 const previewCacheDir = join(tmpdir(), 'boletim-preview-cache')
@@ -171,32 +172,61 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(
     IPC_CHANNELS.PDF_GENERATE_PREVIEW,
     async (_event, request: GeneratePreviewRequest): Promise<Uint8Array> => {
+      const startedAt = Date.now()
       const availableDocs = request.documents.filter(
         (doc) => !doc.fileMissing && existsSync(doc.filePath)
       )
-      const resolvedFilePaths = await resolveSanitizedPathsForPreview(availableDocs)
+      const includeCover = request.metadata.includeCover ?? true
+      const includeToc = request.metadata.includeToc ?? true
 
-      const composedBytes = await composeBoletimPdf({
-        metadata: request.metadata,
-        documents: availableDocs,
-        resolvedFilePaths
+      logger.info('preview', 'Iniciando geração de preview', {
+        docCount: availableDocs.length,
+        includeCover,
+        includeToc
       })
 
-      if (!hasGhostscriptBinary()) {
-        return composedBytes
+      if (!includeCover && !includeToc && availableDocs.length === 0) {
+        return new Uint8Array(0)
       }
 
-      mkdirSync(previewCacheDir, { recursive: true })
-      const id = randomUUID().slice(0, 8)
-      const rawPreviewPath = join(previewCacheDir, `preview-raw-${id}.pdf`)
-      const optPreviewPath = join(previewCacheDir, `preview-opt-${id}.pdf`)
       try {
-        writeFileSync(rawPreviewPath, composedBytes)
-        await optimizePdfForProfile(rawPreviewPath, optPreviewPath, 'web')
-        return new Uint8Array(readFileSync(optPreviewPath))
-      } finally {
-        rmSync(rawPreviewPath, { force: true })
-        rmSync(optPreviewPath, { force: true })
+        const resolvedFilePaths = await resolveSanitizedPathsForPreview(availableDocs)
+
+        const composedBytes = await composeBoletimPdf({
+          metadata: request.metadata,
+          documents: availableDocs,
+          resolvedFilePaths
+        })
+
+        if (!hasGhostscriptBinary()) {
+          logger.info('preview', 'Preview gerado (sem Ghostscript)', {
+            bytes: composedBytes.byteLength,
+            ms: Date.now() - startedAt
+          })
+          return composedBytes
+        }
+
+        mkdirSync(previewCacheDir, { recursive: true })
+        const id = randomUUID().slice(0, 8)
+        const rawPreviewPath = join(previewCacheDir, `preview-raw-${id}.pdf`)
+        const optPreviewPath = join(previewCacheDir, `preview-opt-${id}.pdf`)
+        try {
+          writeFileSync(rawPreviewPath, composedBytes)
+          await optimizePdfForProfile(rawPreviewPath, optPreviewPath, 'web')
+          const optimizedBytes = new Uint8Array(readFileSync(optPreviewPath))
+          logger.info('preview', 'Preview gerado e otimizado', {
+            rawBytes: composedBytes.byteLength,
+            optBytes: optimizedBytes.byteLength,
+            ms: Date.now() - startedAt
+          })
+          return optimizedBytes
+        } finally {
+          rmSync(rawPreviewPath, { force: true })
+          rmSync(optPreviewPath, { force: true })
+        }
+      } catch (error) {
+        logger.error('preview', 'Erro ao gerar preview', error)
+        throw error
       }
     }
   )
@@ -240,6 +270,23 @@ export function registerIpcHandlers(): void {
         filePath: dialogResult.filePath,
         usedGhostscript
       }
+    }
+  )
+
+  ipcMain.handle(IPC_CHANNELS.APP_QUIT, () => {
+    app.quit()
+  })
+
+  ipcMain.handle(
+    IPC_CHANNELS.WINDOW_SET_TITLEBAR_THEME,
+    (event, resolvedTheme: 'light' | 'dark') => {
+      const win = getParentWindow(event.sender)
+      if (!win || process.platform !== 'win32') return
+      win.setTitleBarOverlay({
+        color: resolvedTheme === 'dark' ? '#18181b' : '#f8fafc',
+        symbolColor: resolvedTheme === 'dark' ? '#e4e4e7' : '#334155',
+        height: 36
+      })
     }
   )
 }

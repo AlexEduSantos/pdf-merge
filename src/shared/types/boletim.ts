@@ -10,6 +10,10 @@ export interface EditionMetadata {
   formattedDate: string
   /** Texto do subtítulo exibido no cabeçalho das páginas internas */
   municipalityHeaderText: string
+  /** Define se a página de Capa será incluída (padrão: true) */
+  includeCover?: boolean
+  /** Define se o Sumário dinâmico será incluído (padrão: true) */
+  includeToc?: boolean
 }
 
 /**
@@ -130,6 +134,7 @@ export interface LayoutConfig {
     lineHeight: number
     categorySpacing: number
     itemSpacing: number
+    color?: string
   }
 }
 
@@ -145,6 +150,11 @@ export const DEFAULT_CATEGORIES: readonly string[] = [
 ] as const
 
 /**
+ * Preferência de tema da interface.
+ */
+export type ThemePreference = 'light' | 'dark' | 'system'
+
+/**
  * Canais IPC tipados entre Main Process e Renderer Process.
  */
 export const IPC_CHANNELS = {
@@ -155,7 +165,9 @@ export const IPC_CHANNELS = {
   PROJECT_LOAD: 'project:load',
   PDF_GENERATE_PREVIEW: 'pdf:generatePreview',
   PDF_EXPORT_FINAL: 'pdf:exportFinal',
-  PDF_EXPORT_PROGRESS: 'pdf:exportProgress'
+  PDF_EXPORT_PROGRESS: 'pdf:exportProgress',
+  APP_QUIT: 'app:quit',
+  WINDOW_SET_TITLEBAR_THEME: 'window:setTitleBarTheme'
 } as const
 
 export interface ProjectSaveRequest {
@@ -205,4 +217,6 @@ export interface BoletimIpcApi {
   exportFinal: (request: ExportFinalRequest) => Promise<ExportFinalResult>
   onExportProgress: (callback: (progress: ExportProgress) => void) => () => void
   getPathForFile: (file: File) => string
+  quitApp: () => Promise<void>
+  setTitleBarTheme: (resolvedTheme: 'light' | 'dark') => Promise<void>
 }

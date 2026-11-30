@@ -13,32 +13,32 @@
   "cover": {
     "editionText": {
       "x": 297.64,
-      "y": 320,
-      "fontSize": 20,
-      "color": "#FFFFFF",
+      "y": 314,
+      "fontSize": 18,
+      "color": "#1E293B",
       "align": "center"
     },
     "dateText": {
       "x": 297.64,
-      "y": 288,
-      "fontSize": 14,
-      "color": "#E2E8F0",
+      "y": 800,
+      "fontSize": 13,
+      "color": "#334155",
       "align": "center"
     }
   },
   "contentHeader": {
     "subtitleText": {
-      "x": 24,
-      "y": 732,
+      "x": 101,
+      "y": 792,
       "fontSize": 9.5,
       "color": "#334155",
       "align": "left"
     },
     "pageNumberText": {
       "x": 571.28,
-      "y": 732,
-      "fontSize": 10,
-      "color": "#0F172A",
+      "y": 812,
+      "fontSize": 12,
+      "color": "#1E293B",
       "align": "right"
     }
   },
@@ -50,6 +50,7 @@
     "itemDescriptionFontSize": 8.5,
     "lineHeight": 14,
     "categorySpacing": 14,
-    "itemSpacing": 8
+    "itemSpacing": 8,
+    "color": "#1E293B"
   }
 }

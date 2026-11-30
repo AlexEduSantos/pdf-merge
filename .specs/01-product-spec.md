@@ -10,6 +10,8 @@ Aplicação desktop standalone (Windows) para uso local na Prefeitura Municipal 
 - `editionNumber` (string/number, obrigatório): Ex: `"2001"`.
 - `publicationDate` (ISO date string, obrigatório): Gera automaticamente a string por extenso em português (ex: `"28 de novembro de 2026"`), permitindo edição manual livre do texto final.
 - `municipalityHeaderText` (string, padrão): `"Telêmaco Borba, {dataExtenso} - Edição {editionNumber}"`.
+- `includeCover` (boolean, opcional, padrão `true`): Define se a página de Capa será incluída no Boletim.
+- `includeToc` (boolean, opcional, padrão `true`): Define se as páginas de Sumário dinâmico serão incluídas no Boletim.
 
 ### 2.2. Documento na Fila (`DocumentItem`)
 Cada arquivo PDF importado representa uma entrada única e ocupa páginas inteiras e exclusivas:
@@ -32,8 +34,8 @@ Cada arquivo PDF importado representa uma entrada única e ocupa páginas inteir
    - Remoção de item com recálculo imediato de paginação.
 
 2. **Regras de Paginação e Estrutura do Boletim:**
-   - **Página 1 — Capa:** Design próprio (carregado de template vetorial) com campos dinâmicos injetados (`Data` e `Edição`). Conta como **Página 1**, porém **não exibe número de página impresso**.
-   - **Página 2 em diante — Sumário Dinâmico:** Lista agrupada por `Categoria/Órgão` contendo `Título`, `Descrição` (se preenchida) e número da página inicial (`startPage`). Caso o sumário ultrapasse 1 página, o sistema deve quebrar páginas automaticamente e recalcular os números de página de todos os atos subsequentes antes da renderização final. As páginas do sumário exibem o cabeçalho padrão e numeração (`2`, `3`, etc.).
+   - **Capa (Opcional — ativada por padrão):** Design próprio (carregado de template vetorial) com campos dinâmicos injetados (`Data` e `Edição`). Quando habilitada, conta como **Página 1**, porém **não exibe número de página impresso**. Quando desabilitada, a numeração inicia em `1` na primeira página seguinte (Sumário ou primeiro Ato Oficial).
+   - **Sumário Dinâmico (Opcional — ativado por padrão):** Lista agrupada por `Categoria/Órgão` contendo `Título`, `Descrição` (se preenchida) e número da página inicial (`startPage`). Caso o sumário ultrapasse 1 página, o sistema deve quebrar páginas automaticamente e recalcular os números de página de todos os atos subsequentes antes da renderização final. As páginas do sumário exibem o cabeçalho padrão e numeração sequencial (`2`, `3`, etc. com capa; ou `1`, `2`, etc. sem capa). Quando desabilitado, os atos oficiais iniciam imediatamente após a capa (pág. `2`) ou na página `1` (sem capa).
    - **Corpo do Boletim (Atos Oficiais):** Cada documento começa obrigatoriamente em uma **nova página**. Recebe cabeçalho padrão no topo e numeração sequencial no canto superior direito.
 
 3. **Persistência Local de Rascunho:**

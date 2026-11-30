@@ -29,7 +29,10 @@ const boletimApi: BoletimIpcApi = {
       ipcRenderer.removeListener(IPC_CHANNELS.PDF_EXPORT_PROGRESS, listener)
     }
   },
-  getPathForFile: (file: File) => webUtils.getPathForFile(file)
+  getPathForFile: (file: File) => webUtils.getPathForFile(file),
+  quitApp: () => ipcRenderer.invoke(IPC_CHANNELS.APP_QUIT),
+  setTitleBarTheme: (resolvedTheme: 'light' | 'dark') =>
+    ipcRenderer.invoke(IPC_CHANNELS.WINDOW_SET_TITLEBAR_THEME, resolvedTheme)
 }
 
 if (process.contextIsolated) {

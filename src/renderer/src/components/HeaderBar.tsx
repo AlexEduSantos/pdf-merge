@@ -90,6 +90,53 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               className="h-8 w-52 rounded-md border border-slate-300 px-2.5 text-sm text-slate-800 focus:border-blue-600 focus:outline-none"
             />
           </label>
+
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-medium text-slate-600">Incluir no PDF</span>
+            <div className="flex h-8 items-center gap-1.5">
+              <label
+                className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium select-none transition ${
+                  (metadata.includeCover ?? true)
+                    ? 'border-blue-300 bg-blue-50 text-blue-900'
+                    : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={metadata.includeCover ?? true}
+                  onChange={(e) =>
+                    onChangeMetadata({
+                      ...metadata,
+                      includeCover: e.target.checked
+                    })
+                  }
+                  className="h-3.5 w-3.5 rounded border-slate-300 accent-blue-700"
+                />
+                Capa
+              </label>
+
+              <label
+                className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium select-none transition ${
+                  (metadata.includeToc ?? true)
+                    ? 'border-blue-300 bg-blue-50 text-blue-900'
+                    : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={metadata.includeToc ?? true}
+                  onChange={(e) =>
+                    onChangeMetadata({
+                      ...metadata,
+                      includeToc: e.target.checked
+                    })
+                  }
+                  className="h-3.5 w-3.5 rounded border-slate-300 accent-blue-700"
+                />
+                Sumário
+              </label>
+            </div>
+          </div>
         </div>
 
         {/* Ações de Projeto e Exportação */}
