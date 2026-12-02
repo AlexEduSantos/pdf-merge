@@ -1,30 +1,58 @@
 import { app } from 'electron'
-import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'fs'
-import { join } from 'path'
+import log from 'electron-log/main'
+import fs from 'node:fs'
+import path from 'node:path'
 
 export type LogLevel = 'INFO' | 'WARN' | 'ERROR'
 
-const MAX_LOG_BYTES = 2 * 1024 * 1024 // 2 MB
+const MAX_LOG_BYTES = 5 * 1024 * 1024 // 5 MB conforme 05-engineering-standards.md §4.2
+const MAX_ARCHIVED_LOGS = 3
 
-let cachedLogPath: string | null = null
+let initialized = false
 
-export function getLogFilePath(): string {
-  if (cachedLogPath) return cachedLogPath
-  const logsDir = join(app.getPath('userData'), 'logs')
-  mkdirSync(logsDir, { recursive: true })
-  cachedLogPath = join(logsDir, 'app.log')
-  return cachedLogPath
-}
-
-function rotateIfNeeded(logPath: string): void {
+function rotateLogArchive(oldLogFile: { path: string }): void {
+  const filePath = oldLogFile.path
   try {
-    if (existsSync(logPath) && statSync(logPath).size > MAX_LOG_BYTES) {
-      const backupPath = `${logPath}.old`
-      renameSync(logPath, backupPath)
+    // Rotaciona mantendo os últimos 3 arquivos: .3 (apagado), .2 -> .3, .1 -> .2, atual -> .1
+    for (let i = MAX_ARCHIVED_LOGS; i >= 1; i--) {
+      const current = i === 1 ? filePath : `${filePath}.${i - 1}`
+      const next = `${filePath}.${i}`
+      if (i === MAX_ARCHIVED_LOGS && fs.existsSync(next)) {
+        fs.rmSync(next, { force: true })
+      }
+      if (fs.existsSync(current)) {
+        fs.renameSync(current, next)
+      }
     }
   } catch {
-    // Ignora falhas de rotação para não interromper o logging
+    // Fallback silencioso para não interromper logging
   }
+}
+
+export function getLogsDirectory(): string {
+  const logsDir = app.getPath('logs')
+  fs.mkdirSync(logsDir, { recursive: true })
+  return logsDir
+}
+
+export function getLogFilePath(): string {
+  return path.join(getLogsDirectory(), 'main.log')
+}
+
+export function getRendererLogFilePath(): string {
+  return path.join(getLogsDirectory(), 'renderer.log')
+}
+
+export function initLogger(): void {
+  if (initialized) return
+  initialized = true
+
+  log.initialize()
+  log.transports.file.resolvePathFn = () => getLogFilePath()
+  log.transports.file.maxSize = MAX_LOG_BYTES
+  log.transports.file.archiveLogFn = rotateLogArchive
+  log.transports.file.format = '[{y}-{m}-{d} {h}:{i}:{s}.{ms}] [{level}] {text}'
+  log.transports.console.format = '[{h}:{i}:{s}.{ms}] [{level}] {text}'
 }
 
 function formatDetails(details?: unknown): string {
@@ -42,24 +70,33 @@ function formatDetails(details?: unknown): string {
   }
 }
 
+function appendRendererLog(level: LogLevel, message: string, details?: unknown): void {
+  try {
+    const target = getRendererLogFilePath()
+    if (fs.existsSync(target) && fs.statSync(target).size >= MAX_LOG_BYTES) {
+      rotateLogArchive({ path: target })
+    }
+    const line = `[${new Date().toISOString()}] [${level}] ${message}${formatDetails(details)}\n`
+    fs.appendFileSync(target, line, 'utf-8')
+  } catch {
+    // Fallback silencioso
+  }
+}
+
 export function writeLog(level: LogLevel, scope: string, message: string, details?: unknown): void {
-  const timestamp = new Date().toISOString()
-  const line = `[${timestamp}] [${level}] [${scope}] ${message}${formatDetails(details)}\n`
+  initLogger()
+  const formatted = `[${scope}] ${message}${formatDetails(details)}`
 
   if (level === 'ERROR') {
-    console.error(line.trimEnd())
+    log.error(formatted)
   } else if (level === 'WARN') {
-    console.warn(line.trimEnd())
+    log.warn(formatted)
   } else {
-    console.log(line.trimEnd())
+    log.info(formatted)
   }
 
-  try {
-    const logPath = getLogFilePath()
-    rotateIfNeeded(logPath)
-    appendFileSync(logPath, line, 'utf-8')
-  } catch {
-    // Fallback silencioso caso userData ainda não esteja pronto
+  if (scope === 'renderer' || scope === 'renderer-console') {
+    appendRendererLog(level, `[${scope}] ${message}`, details)
   }
 }
 

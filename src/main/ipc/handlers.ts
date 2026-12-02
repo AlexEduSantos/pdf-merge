@@ -1,10 +1,12 @@
+import AdmZip from 'adm-zip'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { dirname, join } from 'path'
-import { randomUUID } from 'crypto'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import { basename, join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import {
   BoletimProject,
+  DiagnosticExportResult,
   ExportFinalRequest,
   ExportFinalResult,
   GeneratePreviewRequest,
@@ -14,6 +16,7 @@ import {
   ProjectLoadResult,
   ProjectSaveRequest,
   ProjectSaveResult,
+  RecoveryInfo,
   SystemHealthReport
 } from '@shared/types'
 import {
@@ -24,12 +27,29 @@ import {
   loadLayoutConfig
 } from '../pdf/composer'
 import { optimizePdfForProfile } from '../pdf/optimizer'
-import { sanitizePdf } from '../pdf/sanitizer'
+import { ExportCanceledError, sanitizePdf } from '../pdf/sanitizer'
+import { writeFileAtomic } from '../utils/atomicWrite'
+import {
+  buildBoManifest,
+  cleanupSessionDirs,
+  copyPdfToSession,
+  createSessionDir,
+  inspectRecoveryFile,
+  loadBoPackage,
+  saveBoPackage
+} from '../utils/boPackage'
 import { inspectPdfFile } from '../utils/fileSanitizer'
 import { getGhostscriptPath, hasGhostscriptBinary } from '../utils/ghostscript'
-import { getLogFilePath, logger } from '../utils/logger'
+import { getLogsDirectory, logger } from '../utils/logger'
+import { assertAllowedExtension, hasAllowedExtension } from '../utils/pathGuard'
+
+const previewSanitizedCache = new Map<string, { mtimeMs: number; sanitizedPath: string }>()
+const previewCacheDir = join(os.tmpdir(), 'boletim-preview-cache')
 
 let windowIsDirty = false
+let activeSessionDir: string | null = null
+let pendingOsFilePath: string | null = null
+let activeExportController: AbortController | null = null
 
 export function getDirtyState(): boolean {
   return windowIsDirty
@@ -39,8 +59,45 @@ export function setDirtyState(dirty: boolean): void {
   windowIsDirty = dirty
 }
 
-const previewSanitizedCache = new Map<string, { mtimeMs: number; sanitizedPath: string }>()
-const previewCacheDir = join(tmpdir(), 'boletim-preview-cache')
+export function setPendingOsFile(filePath: string | null): void {
+  pendingOsFilePath = filePath
+}
+
+function getOrCreateSessionDir(): string {
+  if (!activeSessionDir || !existsSync(activeSessionDir)) {
+    activeSessionDir = createSessionDir()
+  }
+  return activeSessionDir
+}
+
+function getRecoveryFilePath(): string {
+  const dir = join(app.getPath('userData'), 'recovery')
+  mkdirSync(dir, { recursive: true })
+  return join(dir, 'autosave.bo')
+}
+
+function removeRecoveryFile(): void {
+  try {
+    const recoveryPath = join(app.getPath('userData'), 'recovery', 'autosave.bo')
+    if (existsSync(recoveryPath)) {
+      rmSync(recoveryPath, { force: true })
+    }
+  } catch {
+    // ignora falha de remoção
+  }
+}
+
+export function cleanupOnCleanQuit(): void {
+  removeRecoveryFile()
+  cleanupSessionDirs()
+  try {
+    if (existsSync(previewCacheDir)) {
+      rmSync(previewCacheDir, { recursive: true, force: true })
+    }
+  } catch {
+    // ignora falha de limpeza de cache
+  }
+}
 
 async function resolveSanitizedPathsForPreview(
   docs: GeneratePreviewRequest['documents']
@@ -65,20 +122,113 @@ async function resolveSanitizedPathsForPreview(
   return resolved
 }
 
-async function inspectManyPdfFiles(filePaths: string[]): Promise<ImportedPdfInfo[]> {
+/**
+ * Inspeciona PDFs de origem e copia cada arquivo imediatamente para a pasta de sessão
+ * (`os.tmpdir()/boletim-session-<id>/assets/<uuid>.pdf`), isolando a edição de mudanças no Explorer.
+ */
+async function importAndIsolatePdfFiles(filePaths: string[]): Promise<ImportedPdfInfo[]> {
+  const sessionDir = getOrCreateSessionDir()
   const results: ImportedPdfInfo[] = []
   for (const filePath of filePaths) {
-    if (!filePath.toLowerCase().endsWith('.pdf') || !existsSync(filePath)) {
+    if (!hasAllowedExtension(filePath, ['.pdf']) || !existsSync(filePath)) {
       continue
     }
     const info = await inspectPdfFile(filePath)
-    results.push(info)
+    const { id, sessionFilePath } = copyPdfToSession(filePath, sessionDir)
+    results.push({
+      ...info,
+      id,
+      filePath: sessionFilePath
+    })
   }
   return results
 }
 
+function loadProjectFileFromDisk(filePath: string): ProjectLoadResult {
+  assertAllowedExtension(filePath, ['.bo', '.json'])
+  if (!existsSync(filePath)) {
+    return { canceled: true }
+  }
+
+  if (filePath.toLowerCase().endsWith('.bo')) {
+    const { project, sessionDir } = loadBoPackage(filePath)
+    activeSessionDir = sessionDir
+    return {
+      canceled: false,
+      filePath,
+      project
+    }
+  }
+
+  // Retrocompatibilidade com projetos legados `.boletim.json`
+  const raw = readFileSync(filePath, 'utf-8')
+  const parsed = JSON.parse(raw) as BoletimProject
+  const sessionDir = createSessionDir()
+  activeSessionDir = sessionDir
+
+  const migratedDocuments = parsed.documents.map((doc) => {
+    if (doc.filePath && existsSync(doc.filePath) && hasAllowedExtension(doc.filePath, ['.pdf'])) {
+      const { sessionFilePath } = copyPdfToSession(doc.filePath, sessionDir, doc.id)
+      return {
+        ...doc,
+        filePath: sessionFilePath,
+        fileMissing: false
+      }
+    }
+    return {
+      ...doc,
+      fileMissing: true
+    }
+  })
+
+  return {
+    canceled: false,
+    filePath,
+    project: {
+      ...parsed,
+      documents: migratedDocuments
+    }
+  }
+}
+
 function getParentWindow(sender: Electron.WebContents): BrowserWindow | undefined {
   return BrowserWindow.fromWebContents(sender) ?? undefined
+}
+
+function buildSystemHealthReport(): SystemHealthReport {
+  const gsPath = getGhostscriptPath()
+  const layoutPath = getLayoutConfigPath()
+
+  let coverPath = ''
+  let coverOk = false
+  try {
+    coverPath = getTemplatePath('capa-template.pdf')
+    coverOk = existsSync(coverPath)
+  } catch (err) {
+    coverPath = err instanceof Error ? err.message : 'assets/templates/capa-template.pdf'
+  }
+
+  let headerPath = ''
+  let headerOk = false
+  try {
+    headerPath = getTemplatePath('cabecalho-template.pdf')
+    headerOk = existsSync(headerPath)
+  } catch (err) {
+    headerPath = err instanceof Error ? err.message : 'assets/templates/cabecalho-template.pdf'
+  }
+
+  return {
+    appVersion: app.getVersion(),
+    ghostscriptAvailable: hasGhostscriptBinary(),
+    ghostscriptPath: gsPath,
+    coverTemplateAvailable: coverOk,
+    coverTemplatePath: coverPath,
+    headerTemplateAvailable: headerOk,
+    headerTemplatePath: headerPath,
+    layoutConfigAvailable: existsSync(layoutPath),
+    layoutConfigPath: layoutPath,
+    logsPath: getLogsDirectory()
+  }
 }
 
 /**
@@ -98,7 +248,7 @@ export function registerIpcHandlers(): void {
       return []
     }
 
-    return inspectManyPdfFiles(result.filePaths)
+    return importAndIsolatePdfFiles(result.filePaths)
   })
 
   ipcMain.handle(IPC_CHANNELS.DIALOG_REPLACE_PDF_FILE, async (event) => {
@@ -114,11 +264,14 @@ export function registerIpcHandlers(): void {
       return null
     }
 
-    return inspectPdfFile(result.filePaths[0])
+    const imported = await importAndIsolatePdfFiles([result.filePaths[0]])
+    return imported[0] ?? null
   })
 
   ipcMain.handle(IPC_CHANNELS.PDF_INSPECT_FILES, async (_event, filePaths: string[]) => {
-    return inspectManyPdfFiles(filePaths)
+    if (!Array.isArray(filePaths)) return []
+    const safePaths = filePaths.filter((p) => hasAllowedExtension(p, ['.pdf']))
+    return importAndIsolatePdfFiles(safePaths)
   })
 
   ipcMain.handle(
@@ -126,13 +279,16 @@ export function registerIpcHandlers(): void {
     async (event, request: ProjectSaveRequest): Promise<ProjectSaveResult> => {
       let targetPath = request.filePath
 
-      if (!targetPath || request.saveAs) {
+      // Se o projeto veio de um legado `.json`, força o diálogo para salvar como `.bo`
+      const isLegacyJson = Boolean(targetPath && !targetPath.toLowerCase().endsWith('.bo'))
+
+      if (!targetPath || request.saveAs || isLegacyJson) {
         const win = getParentWindow(event.sender)
         const edition = request.project.metadata.editionNumber || 'rascunho'
         const options: Electron.SaveDialogOptions = {
-          title: 'Salvar Projeto do Boletim Oficial',
-          defaultPath: `boletim-edicao-${edition}.boletim.json`,
-          filters: [{ name: 'Projeto Boletim Oficial', extensions: ['boletim.json', 'json'] }]
+          title: 'Salvar Projeto do Boletim Oficial (.bo)',
+          defaultPath: `edicao_${edition}.bo`,
+          filters: [{ name: 'Projeto Boletim Oficial (.bo)', extensions: ['bo'] }]
         }
         const dialogResult = win
           ? await dialog.showSaveDialog(win, options)
@@ -144,11 +300,14 @@ export function registerIpcHandlers(): void {
         targetPath = dialogResult.filePath
       }
 
-      if (!targetPath.toLowerCase().endsWith('.json')) {
-        targetPath = `${targetPath}.boletim.json`
+      if (!targetPath.toLowerCase().endsWith('.bo')) {
+        targetPath = `${targetPath}.bo`
       }
 
-      writeFileSync(targetPath, JSON.stringify(request.project, null, 2), 'utf-8')
+      assertAllowedExtension(targetPath, ['.bo'])
+      saveBoPackage(request.project, targetPath, app.getVersion())
+      removeRecoveryFile()
+      logger.info('project', 'Projeto .bo salvo com escrita atômica', { targetPath })
       return { canceled: false, filePath: targetPath }
     }
   )
@@ -157,7 +316,10 @@ export function registerIpcHandlers(): void {
     const win = getParentWindow(event.sender)
     const options: Electron.OpenDialogOptions = {
       title: 'Abrir Projeto do Boletim Oficial',
-      filters: [{ name: 'Projeto Boletim Oficial', extensions: ['boletim.json', 'json'] }],
+      filters: [
+        { name: 'Projeto Boletim Oficial (.bo)', extensions: ['bo'] },
+        { name: 'Projeto Legado (.boletim.json)', extensions: ['boletim.json', 'json'] }
+      ],
       properties: ['openFile']
     }
     const dialogResult = win
@@ -169,53 +331,68 @@ export function registerIpcHandlers(): void {
     }
 
     const filePath = dialogResult.filePaths[0]
-    const raw = readFileSync(filePath, 'utf-8')
-    const parsed = JSON.parse(raw) as BoletimProject
-
-    const validatedDocuments = parsed.documents.map((doc) => ({
-      ...doc,
-      fileMissing: !existsSync(doc.filePath)
-    }))
-
-    return {
-      canceled: false,
-      filePath,
-      project: {
-        ...parsed,
-        documents: validatedDocuments
-      }
-    }
+    logger.info('project', 'Carregando projeto do disco', { filePath })
+    return loadProjectFileFromDisk(filePath)
   })
 
   ipcMain.handle(
     IPC_CHANNELS.PROJECT_LOAD_BY_PATH,
     async (_event, filePath: string): Promise<ProjectLoadResult> => {
-      if (!filePath || !existsSync(filePath)) {
-        return { canceled: true }
-      }
-      const raw = readFileSync(filePath, 'utf-8')
-      const parsed = JSON.parse(raw) as BoletimProject
-      const validatedDocuments = parsed.documents.map((doc) => ({
-        ...doc,
-        fileMissing: !existsSync(doc.filePath)
-      }))
-      return {
-        canceled: false,
-        filePath,
-        project: {
-          ...parsed,
-          documents: validatedDocuments
-        }
-      }
+      assertAllowedExtension(filePath, ['.bo', '.json'])
+      logger.info('project', 'Carregando projeto por caminho direto', { filePath })
+      return loadProjectFileFromDisk(filePath)
     }
   )
+
+  ipcMain.handle(IPC_CHANNELS.PROJECT_AUTOSAVE, (_event, project: BoletimProject) => {
+    const recoveryPath = getRecoveryFilePath()
+    saveBoPackage(project, recoveryPath, app.getVersion())
+    logger.info('recovery', 'Auto-save gravado', { recoveryPath })
+  })
+
+  ipcMain.handle(IPC_CHANNELS.PROJECT_CHECK_RECOVERY, (): RecoveryInfo => {
+    const recoveryPath = join(app.getPath('userData'), 'recovery', 'autosave.bo')
+    return inspectRecoveryFile(recoveryPath)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.PROJECT_RESTORE_RECOVERY, (): ProjectLoadResult => {
+    const recoveryPath = join(app.getPath('userData'), 'recovery', 'autosave.bo')
+    if (!existsSync(recoveryPath)) {
+      return { canceled: true }
+    }
+    const { project, sessionDir } = loadBoPackage(recoveryPath)
+    activeSessionDir = sessionDir
+    removeRecoveryFile()
+    logger.info('recovery', 'Sessão restaurada a partir de autosave.bo')
+    return {
+      canceled: false,
+      project
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.PROJECT_DISCARD_RECOVERY, () => {
+    removeRecoveryFile()
+    logger.info('recovery', 'Auto-save descartado pelo usuário')
+  })
+
+  ipcMain.handle(IPC_CHANNELS.PROJECT_CONSUME_INITIAL_OS_FILE, (): string | null => {
+    const file = pendingOsFilePath
+    pendingOsFilePath = null
+    if (file && hasAllowedExtension(file, ['.bo']) && existsSync(file)) {
+      return file
+    }
+    return null
+  })
 
   ipcMain.handle(
     IPC_CHANNELS.PDF_GENERATE_PREVIEW,
     async (_event, request: GeneratePreviewRequest): Promise<Uint8Array> => {
       const startedAt = Date.now()
       const availableDocs = request.documents.filter(
-        (doc) => !doc.fileMissing && existsSync(doc.filePath)
+        (doc) =>
+          !doc.fileMissing &&
+          hasAllowedExtension(doc.filePath, ['.pdf']) &&
+          existsSync(doc.filePath)
       )
       const includeCover = request.metadata.includeCover ?? true
       const includeToc = request.metadata.includeToc ?? true
@@ -290,29 +467,68 @@ export function registerIpcHandlers(): void {
         return { canceled: true, usedGhostscript: false }
       }
 
+      let outputPath = dialogResult.filePath
+      if (!outputPath.toLowerCase().endsWith('.pdf')) {
+        outputPath = `${outputPath}.pdf`
+      }
+      assertAllowedExtension(outputPath, ['.pdf'])
+
       const availableDocs = request.documents.filter(
-        (doc) => !doc.fileMissing && existsSync(doc.filePath)
+        (doc) =>
+          !doc.fileMissing &&
+          hasAllowedExtension(doc.filePath, ['.pdf']) &&
+          existsSync(doc.filePath)
       )
       const usedGhostscript = hasGhostscriptBinary()
 
-      await exportBoletimPdf({
-        metadata: request.metadata,
-        documents: availableDocs,
-        outputPath: dialogResult.filePath,
-        profile: request.profile,
-        skipGhostscript: !usedGhostscript,
-        onProgress: (progress) => {
-          event.sender.send(IPC_CHANNELS.PDF_EXPORT_PROGRESS, progress)
-        }
-      })
+      const controller = new AbortController()
+      activeExportController = controller
 
-      return {
-        canceled: false,
-        filePath: dialogResult.filePath,
-        usedGhostscript
+      try {
+        await exportBoletimPdf({
+          metadata: request.metadata,
+          documents: availableDocs,
+          outputPath,
+          profile: request.profile,
+          skipGhostscript: !usedGhostscript,
+          signal: controller.signal,
+          onProgress: (progress) => {
+            event.sender.send(IPC_CHANNELS.PDF_EXPORT_PROGRESS, progress)
+          }
+        })
+
+        logger.info('export', 'Boletim Oficial exportado com sucesso', {
+          outputPath,
+          profile: request.profile,
+          usedGhostscript
+        })
+
+        return {
+          canceled: false,
+          filePath: outputPath,
+          usedGhostscript
+        }
+      } catch (error) {
+        if (error instanceof ExportCanceledError) {
+          logger.info('export', 'Exportação cancelada pelo operador')
+          return { canceled: true, usedGhostscript }
+        }
+        logger.error('export', 'Falha na exportação do PDF', error)
+        throw error
+      } finally {
+        if (activeExportController === controller) {
+          activeExportController = null
+        }
       }
     }
   )
+
+  ipcMain.handle(IPC_CHANNELS.PDF_CANCEL_EXPORT, () => {
+    if (activeExportController) {
+      logger.warn('export', 'Cancelamento de exportação solicitado via UI')
+      activeExportController.abort()
+    }
+  })
 
   ipcMain.handle(IPC_CHANNELS.APP_QUIT, (event) => {
     const win = getParentWindow(event.sender)
@@ -332,7 +548,6 @@ export function registerIpcHandlers(): void {
     (event, _resolvedTheme: 'light' | 'dark') => {
       const win = getParentWindow(event.sender)
       if (!win || process.platform !== 'win32') return
-      // A titlebar superior permanece escura como na referência
       win.setTitleBarOverlay({
         color: '#18202c',
         symbolColor: '#e2e8f0',
@@ -342,45 +557,80 @@ export function registerIpcHandlers(): void {
   )
 
   ipcMain.handle(IPC_CHANNELS.SYSTEM_CHECK_HEALTH, (): SystemHealthReport => {
-    const gsPath = getGhostscriptPath()
-    const layoutPath = getLayoutConfigPath()
-    let coverPath = ''
-    let coverOk = false
-    try {
-      coverPath = getTemplatePath('capa-template.pdf')
-      coverOk = existsSync(coverPath)
-    } catch (err) {
-      coverPath = err instanceof Error ? err.message : 'assets/templates/capa-template.pdf'
-    }
-
-    let headerPath = ''
-    let headerOk = false
-    try {
-      headerPath = getTemplatePath('cabecalho-template.pdf')
-      headerOk = existsSync(headerPath)
-    } catch (err) {
-      headerPath = err instanceof Error ? err.message : 'assets/templates/cabecalho-template.pdf'
-    }
-
-    return {
-      appVersion: app.getVersion(),
-      ghostscriptAvailable: hasGhostscriptBinary(),
-      ghostscriptPath: gsPath,
-      coverTemplateAvailable: coverOk,
-      coverTemplatePath: coverPath,
-      headerTemplateAvailable: headerOk,
-      headerTemplatePath: headerPath,
-      layoutConfigAvailable: existsSync(layoutPath),
-      layoutConfigPath: layoutPath,
-      logsPath: dirname(getLogFilePath())
-    }
+    return buildSystemHealthReport()
   })
 
   ipcMain.handle(IPC_CHANNELS.SYSTEM_OPEN_LOGS_FOLDER, async () => {
-    const logsDir = dirname(getLogFilePath())
-    mkdirSync(logsDir, { recursive: true })
+    const logsDir = getLogsDirectory()
     await shell.openPath(logsDir)
   })
+
+  ipcMain.handle(
+    IPC_CHANNELS.SYSTEM_EXPORT_DIAGNOSTIC_ZIP,
+    (_event, project: BoletimProject): DiagnosticExportResult => {
+      const zip = new AdmZip()
+      const includedFiles: string[] = []
+
+      // 1. Arquivos de log recentes (main.log, renderer.log e rotacionados)
+      const logsDir = getLogsDirectory()
+      if (existsSync(logsDir)) {
+        for (const entry of readdirSync(logsDir)) {
+          const full = join(logsDir, entry)
+          if (statSync(full).isFile() && entry.includes('.log')) {
+            zip.addLocalFile(full, 'logs', basename(full))
+            includedFiles.push(`logs/${basename(full)}`)
+          }
+        }
+      }
+
+      // 2. Informações do sistema (sem dados sensíveis)
+      const health = buildSystemHealthReport()
+      const systemInfo = {
+        exportedAt: new Date().toISOString(),
+        appVersion: app.getVersion(),
+        platform: process.platform,
+        osRelease: os.release(),
+        osVersion: typeof os.version === 'function' ? os.version() : os.release(),
+        arch: process.arch,
+        electronVersion: process.versions.electron,
+        nodeVersion: process.versions.node,
+        ghostscript: {
+          available: health.ghostscriptAvailable,
+          path: health.ghostscriptPath
+        },
+        templates: {
+          coverAvailable: health.coverTemplateAvailable,
+          coverPath: health.coverTemplatePath,
+          headerAvailable: health.headerTemplateAvailable,
+          headerPath: health.headerTemplatePath,
+          layoutConfigAvailable: health.layoutConfigAvailable,
+          layoutConfigPath: health.layoutConfigPath
+        }
+      }
+      zip.addFile(
+        'system-info.json',
+        Buffer.from(JSON.stringify(systemInfo, null, 2), 'utf-8')
+      )
+      includedFiles.push('system-info.json')
+
+      // 3. Apenas o manifest.json atual (SEM os PDFs anexados, preservando sigilo)
+      const manifest = buildBoManifest(project, app.getVersion())
+      zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2), 'utf-8'))
+      includedFiles.push('manifest.json')
+
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+      const desktopDir = app.getPath('desktop')
+      const outPath = join(desktopDir, `boletim-diagnostico-${stamp}.zip`)
+
+      writeFileAtomic(outPath, zip.toBuffer())
+      logger.info('diagnostic', 'Pacote de diagnóstico exportado na Área de Trabalho', {
+        outPath,
+        includedFiles
+      })
+
+      return { filePath: outPath, includedFiles }
+    }
+  )
 
   ipcMain.handle(IPC_CHANNELS.LAYOUT_GET_CONFIG, (): LayoutConfig => {
     return loadLayoutConfig()
@@ -388,8 +638,9 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.LAYOUT_SAVE_CONFIG, (_event, config: LayoutConfig) => {
     const configPath = getLayoutConfigPath()
-    writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf-8')
-    logger.info('layout', 'Configuração de layout atualizada', { configPath })
+    assertAllowedExtension(configPath, ['.json'])
+    writeFileAtomic(configPath, Buffer.from(JSON.stringify(config, null, 2), 'utf-8'))
+    logger.info('layout', 'Configuração de layout atualizada com escrita atômica', { configPath })
   })
 
   ipcMain.handle(
@@ -416,10 +667,13 @@ export function registerIpcHandlers(): void {
         return { canceled: true }
       }
 
+      const sourcePath = result.filePaths[0]
+      assertAllowedExtension(sourcePath, ['.pdf'])
+
       const targetPath = getTemplatePath(targetName)
-      copyFileSync(result.filePaths[0], targetPath)
+      copyFileSync(sourcePath, targetPath)
       logger.info('layout', `Template ${targetName} substituído`, {
-        source: result.filePaths[0],
+        source: sourcePath,
         target: targetPath
       })
       return { canceled: false, filePath: targetPath }

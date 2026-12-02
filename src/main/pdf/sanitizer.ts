@@ -1,34 +1,100 @@
-import { execFile } from 'child_process'
-import { existsSync, mkdirSync, rmSync } from 'fs'
-import { tmpdir } from 'os'
-import { basename, join } from 'path'
-import { promisify } from 'util'
-import { randomUUID } from 'crypto'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { getGhostscriptPath, hasGhostscriptBinary } from '../utils/ghostscript'
-
-const execFileAsync = promisify(execFile)
 
 export interface SanitizeResult {
   sanitizedPath: string
   tempDir: string
 }
 
+export class ExportCanceledError extends Error {
+  constructor(message = 'Exportação cancelada pelo usuário.') {
+    super(message)
+    this.name = 'ExportCanceledError'
+  }
+}
+
 /**
- * Executa o binário Ghostscript (`gswin64c.exe`) com os argumentos fornecidos.
+ * Executa o binário Ghostscript (`gswin64c.exe`) via `child_process.spawn` assíncrono,
+ * sem bloquear o Event Loop e com suporte a cancelamento via `AbortSignal`.
  */
-export async function runGhostscript(args: string[]): Promise<void> {
+export function runGhostscript(args: string[], signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new ExportCanceledError())
+  }
+
   if (!hasGhostscriptBinary()) {
     const expectedPath = getGhostscriptPath()
-    throw new Error(
-      `Binário do Ghostscript não encontrado em: ${expectedPath}. ` +
-        'Adicione gswin64c.exe e gsdll64.dll em resources/bin/.'
+    return Promise.reject(
+      new Error(
+        `Binário do Ghostscript não encontrado em: ${expectedPath}. ` +
+          'Adicione gswin64c.exe e gsdll64.dll em resources/bin/.'
+      )
     )
   }
 
   const gsPath = getGhostscriptPath()
-  await execFileAsync(gsPath, args, {
-    windowsHide: true,
-    maxBuffer: 10 * 1024 * 1024
+
+  return new Promise<void>((resolve, reject) => {
+    const child = spawn(gsPath, args, {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe']
+    })
+
+    let stderrText = ''
+    let settled = false
+
+    const finish = (err?: Error): void => {
+      if (settled) return
+      settled = true
+      if (signal) {
+        signal.removeEventListener('abort', onAbort)
+      }
+      if (err) reject(err)
+      else resolve()
+    }
+
+    const onAbort = (): void => {
+      try {
+        child.kill('SIGTERM')
+      } catch {
+        // Processo já encerrado
+      }
+      finish(new ExportCanceledError())
+    }
+
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true })
+    }
+
+    child.stderr?.on('data', (chunk: Buffer) => {
+      if (stderrText.length < 4096) {
+        stderrText += chunk.toString('utf-8')
+      }
+    })
+
+    child.on('error', (error) => {
+      finish(error)
+    })
+
+    child.on('close', (code) => {
+      if (signal?.aborted) {
+        finish(new ExportCanceledError())
+        return
+      }
+      if (code === 0) {
+        finish()
+      } else {
+        finish(
+          new Error(
+            `Ghostscript finalizou com código ${String(code)}${stderrText ? `: ${stderrText.trim()}` : ''}`
+          )
+        )
+      }
+    })
   })
 }
 
@@ -37,7 +103,14 @@ export async function runGhostscript(args: string[]): Promise<void> {
  * Normaliza PDFs assinados digitalmente, criptografados com restrições de permissão
  * ou com camadas complexas em um arquivo temporário em `os.tmpdir()`.
  */
-export async function sanitizePdf(inputPath: string, workDir?: string): Promise<SanitizeResult> {
+export async function sanitizePdf(
+  inputPath: string,
+  workDir?: string,
+  signal?: AbortSignal
+): Promise<SanitizeResult> {
+  if (signal?.aborted) {
+    throw new ExportCanceledError()
+  }
   if (!existsSync(inputPath)) {
     throw new Error(`Arquivo PDF de entrada não encontrado: ${inputPath}`)
   }
@@ -61,7 +134,7 @@ export async function sanitizePdf(inputPath: string, workDir?: string): Promise<
     inputPath
   ]
 
-  await runGhostscript(args)
+  await runGhostscript(args, signal)
 
   if (!existsSync(sanitizedPath)) {
     throw new Error(`Ghostscript não gerou o arquivo sanitizado para: ${inputPath}`)

@@ -14,8 +14,9 @@ import type {
 } from '@shared/types'
 import { calculateBottomCenterPlacement, PAGE_HEIGHT, PAGE_WIDTH } from './geometry'
 import { optimizePdfForProfile } from './optimizer'
-import { cleanupTempDir, sanitizePdf } from './sanitizer'
+import { cleanupTempDir, ExportCanceledError, sanitizePdf } from './sanitizer'
 import { calculateTwoPassLayout, TextWidthMeasurer } from './tocBuilder'
+import { moveFileAtomic, writeFileAtomic } from '../utils/atomicWrite'
 
 export interface ComposeOptions {
   metadata: EditionMetadata
@@ -31,6 +32,8 @@ export interface ExportOptions extends ComposeOptions {
   profile: ExportProfile
   /** Quando true, ignora sanitização/otimização via Ghostscript (útil quando binário não está instalado) */
   skipGhostscript?: boolean
+  /** Sinal opcional para cancelar a exportação em andamento */
+  signal?: AbortSignal
 }
 
 function getResourceBaseDir(): string {
@@ -361,6 +364,7 @@ export async function exportBoletimPdf(options: ExportOptions): Promise<void> {
     // Etapa 1: Sanitização
     if (!options.skipGhostscript) {
       for (let i = 0; i < totalDocs; i++) {
+        if (options.signal?.aborted) throw new ExportCanceledError()
         const docItem = options.documents[i]
         if (!resolvedFilePaths[docItem.id]) {
           options.onProgress?.({
@@ -369,11 +373,13 @@ export async function exportBoletimPdf(options: ExportOptions): Promise<void> {
             total: totalDocs,
             message: `Sanitizando PDF ${i + 1} de ${totalDocs}: ${docItem.fileName}`
           })
-          const result = await sanitizePdf(docItem.filePath, tempWorkDir)
+          const result = await sanitizePdf(docItem.filePath, tempWorkDir, options.signal)
           resolvedFilePaths[docItem.id] = result.sanitizedPath
         }
       }
     }
+
+    if (options.signal?.aborted) throw new ExportCanceledError()
 
     // Etapa 2: Composição
     const composedBytes = await composeBoletimPdf({
@@ -381,10 +387,12 @@ export async function exportBoletimPdf(options: ExportOptions): Promise<void> {
       resolvedFilePaths
     })
 
+    if (options.signal?.aborted) throw new ExportCanceledError()
+
     const composedTempPath = resolve(tempWorkDir, 'composed-raw.pdf')
     writeFileSync(composedTempPath, composedBytes)
 
-    // Etapa 3: Otimização
+    // Etapa 3: Otimização + Escrita Atômica no destino final
     if (!options.skipGhostscript) {
       options.onProgress?.({
         stage: 'optimizing',
@@ -395,9 +403,12 @@ export async function exportBoletimPdf(options: ExportOptions): Promise<void> {
             ? 'Otimizando PDF para Web (150 DPI)...'
             : 'Otimizando PDF para Impressão (300 DPI)...'
       })
-      await optimizePdfForProfile(composedTempPath, options.outputPath, options.profile)
+      const optimizedTempPath = resolve(tempWorkDir, 'optimized-final.pdf')
+      await optimizePdfForProfile(composedTempPath, optimizedTempPath, options.profile, options.signal)
+      if (options.signal?.aborted) throw new ExportCanceledError()
+      moveFileAtomic(optimizedTempPath, options.outputPath)
     } else {
-      writeFileSync(options.outputPath, composedBytes)
+      writeFileAtomic(options.outputPath, composedBytes)
     }
 
     options.onProgress?.({

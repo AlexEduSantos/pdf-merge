@@ -24,6 +24,9 @@ describe('fileSanitizer', () => {
   })
 
   it('sanitiza nomes de arquivo removendo extensão, underscores e hifens', () => {
+    expect(sanitizeFileNameToTitle('Lei_Complementar_113-2026_FINAL.pdf')).toBe(
+      'Lei Complementar 113 2026 FINAL'
+    )
     expect(sanitizeFileNameToTitle('Lei_Complementar_113-2022.pdf')).toBe(
       'Lei Complementar 113 2022'
     )

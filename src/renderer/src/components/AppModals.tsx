@@ -307,8 +307,8 @@ export const LayoutModal: React.FC<LayoutModalProps> = ({ initialConfig, onSaved
 export const ShortcutsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const shortcuts: [string, string][] = [
     ['Ctrl + N', 'Nova Edição'],
-    ['Ctrl + O', 'Abrir Projeto (.boletim.json)'],
-    ['Ctrl + S', 'Salvar Projeto'],
+    ['Ctrl + O', 'Abrir Projeto (.bo / .boletim.json)'],
+    ['Ctrl + S', 'Salvar Projeto (.bo)'],
     ['Ctrl + Shift + S', 'Salvar Como...'],
     ['Ctrl + I', 'Adicionar PDFs à Fila'],
     ['Ctrl + E', 'Exportar Boletim (Web / 150 DPI)'],
@@ -474,6 +474,7 @@ export const AboutModal: React.FC<{ version: string; onClose: () => void }> = ({
           <li>Electron &amp; React + TypeScript + Tailwind CSS</li>
           <li>pdf-lib &amp; @pdf-lib/fontkit (composição vetorial)</li>
           <li>pdfjs-dist (pré-visualização offline)</li>
+          <li>adm-zip &amp; electron-log (pacotes .bo e logs rotativos)</li>
           <li>Ghostscript (sanitização e otimização Web/Impressão)</li>
         </ul>
       </div>

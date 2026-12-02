@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { arrayMove } from '@dnd-kit/sortable'
-import { CheckCircle2, Loader2, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Loader2, RotateCcw, X } from 'lucide-react'
 import {
   DEFAULT_CATEGORIES,
   type BoletimProject,
@@ -10,6 +10,7 @@ import {
   type ExportProgress,
   type ImportedPdfInfo,
   type LayoutConfig,
+  type RecoveryInfo,
   type SystemHealthReport,
   type ThemePreference
 } from '@shared/types'
@@ -93,7 +94,7 @@ function getInitialCategories(): string[] {
 
 function toDocumentItems(items: ImportedPdfInfo[], defaultCategory: string): DocumentItem[] {
   return items.map((item) => ({
-    id: crypto.randomUUID(),
+    id: item.id ?? crypto.randomUUID(),
     filePath: item.filePath,
     fileName: item.fileName,
     title: item.sanitizedTitle,
@@ -133,10 +134,12 @@ export function App(): React.JSX.Element {
   const [activeModal, setActiveModal] = useState<ActiveModal>(null)
   const [healthReport, setHealthReport] = useState<SystemHealthReport | null>(null)
 
-  // Exportação e banner
+  // Exportação, recuperação e banner
   const [isExporting, setIsExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null)
   const [statusBanner, setStatusBanner] = useState<string | null>(null)
+  const [recoveryInfo, setRecoveryInfo] = useState<RecoveryInfo | null>(null)
+  const createdAtRef = useRef<string>(new Date().toISOString())
 
   const includeCover = metadata.includeCover ?? true
   const includeToc = metadata.includeToc ?? true
@@ -165,6 +168,24 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     void window.boletimApi.setDirtyState(isDirty)
   }, [isDirty])
+
+  // Auto-save silencioso com debounce de 5 segundos quando houver alterações pendentes
+  useEffect(() => {
+    if (!isDirty) return
+    const timer = window.setTimeout(() => {
+      const snapshot: BoletimProject = {
+        version: '1.0.0',
+        createdAt: createdAtRef.current,
+        metadata,
+        documents: pagination.documents,
+        categoryOrder: [...categories]
+      }
+      void window.boletimApi.autosaveProject(snapshot).catch((err) => {
+        console.error('[App] Falha no auto-save:', err)
+      })
+    }, 5000)
+    return () => window.clearTimeout(timer)
+  }, [isDirty, metadata, pagination.documents, categories])
 
   // Aplica o tema (light / dark / system) no <html> e na titleBarOverlay do Electron
   useEffect(() => {
@@ -433,8 +454,9 @@ export function App(): React.JSX.Element {
   }, [])
 
   const applyLoadedProject = useCallback(
-    (loaded: BoletimProject, filePath?: string) => {
+    (loaded: BoletimProject, filePath?: string, markDirty = false) => {
       const isComplementary = loaded.metadata.isComplementary ?? false
+      createdAtRef.current = loaded.createdAt ?? new Date().toISOString()
       setMetadata({
         ...loaded.metadata,
         includeCover: loaded.metadata.includeCover ?? true,
@@ -450,7 +472,8 @@ export function App(): React.JSX.Element {
       setSelectedDocumentId(null)
       setCurrentPage(1)
       setProjectFilePath(filePath)
-      setIsDirty(false)
+      setIsDirty(markDirty)
+      setRecoveryInfo(null)
       if (filePath) {
         recordRecentProject(filePath)
       }
@@ -460,6 +483,8 @@ export function App(): React.JSX.Element {
         setStatusBanner(
           `Projeto carregado. Atenção: ${missingCount} arquivo(s) PDF não foram encontrados no disco.`
         )
+      } else if (markDirty) {
+        setStatusBanner('Sessão anterior restaurada. Lembre-se de salvar o projeto (.bo).')
       } else {
         setStatusBanner(`Projeto carregado: ${filePath ?? ''}`)
       }
@@ -475,6 +500,7 @@ export function App(): React.JSX.Element {
       return
     }
     const nextEdition = getNextEditionNumber(metadata.editionNumber)
+    createdAtRef.current = new Date().toISOString()
     setMetadata(createInitialMetadata(nextEdition))
     setDocuments([])
     setPastDocs([])
@@ -487,9 +513,10 @@ export function App(): React.JSX.Element {
   }, [isDirty, metadata.editionNumber])
 
   const handleSaveProject = useCallback(
-    async (saveAs = false): Promise<void> => {
+    async (saveAs = false): Promise<boolean> => {
       const project: BoletimProject = {
         version: '1.0.0',
+        createdAt: createdAtRef.current,
         metadata,
         documents: pagination.documents,
         categoryOrder: [...categories]
@@ -502,9 +529,12 @@ export function App(): React.JSX.Element {
       if (!result.canceled && result.filePath) {
         setProjectFilePath(result.filePath)
         setIsDirty(false)
+        setRecoveryInfo(null)
         recordRecentProject(result.filePath)
         setStatusBanner(`Projeto salvo em: ${result.filePath}`)
+        return true
       }
+      return false
     },
     [metadata, pagination.documents, categories, projectFilePath, recordRecentProject]
   )
@@ -583,6 +613,84 @@ export function App(): React.JSX.Element {
       console.error('[App] Falha ao verificar integridade:', err)
     }
   }, [])
+
+  const handleExportDiagnosticZip = useCallback(async () => {
+    try {
+      const project: BoletimProject = {
+        version: '1.0.0',
+        createdAt: createdAtRef.current,
+        metadata,
+        documents: pagination.documents,
+        categoryOrder: [...categories]
+      }
+      const result = await window.boletimApi.exportDiagnosticZip(project)
+      setStatusBanner(
+        `Pacote de diagnóstico exportado na Área de Trabalho (${result.includedFiles.length} arquivos): ${result.filePath}`
+      )
+    } catch (err) {
+      setStatusBanner(
+        `Erro ao gerar pacote de diagnóstico: ${err instanceof Error ? err.message : 'Erro desconhecido'}`
+      )
+    }
+  }, [metadata, pagination.documents, categories])
+
+  const handleRestoreRecovery = useCallback(async () => {
+    const result = await window.boletimApi.restoreRecovery()
+    if (!result.canceled && result.project) {
+      applyLoadedProject(result.project, undefined, true)
+    } else {
+      setRecoveryInfo(null)
+    }
+  }, [applyLoadedProject])
+
+  const handleDiscardRecovery = useCallback(async () => {
+    await window.boletimApi.discardRecovery()
+    setRecoveryInfo(null)
+  }, [])
+
+  // Verifica auto-save de recuperação e arquivo `.bo` recebido via duplo clique na inicialização
+  useEffect(() => {
+    let active = true
+    void (async () => {
+      const initialOsFile = await window.boletimApi.consumeInitialOsFile()
+      if (!active) return
+      if (initialOsFile) {
+        const loaded = await window.boletimApi.loadProjectByPath(initialOsFile)
+        if (active && !loaded.canceled && loaded.project) {
+          applyLoadedProject(loaded.project, loaded.filePath)
+          return
+        }
+      }
+
+      const recovery = await window.boletimApi.checkRecovery()
+      if (active && recovery.exists) {
+        setRecoveryInfo(recovery)
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [applyLoadedProject])
+
+  // Escuta abertura de `.bo` por duplo clique quando o app já está aberto (second-instance)
+  useEffect(() => {
+    return window.boletimApi.onOpenProjectFromOs((filePath) => {
+      void handleOpenRecentProject(filePath)
+    })
+  }, [handleOpenRecentProject])
+
+  // Escuta pedido de "Salvar" vindo do diálogo nativo de fechamento da janela
+  useEffect(() => {
+    return window.boletimApi.onRequestSaveAndQuit(() => {
+      void (async () => {
+        const saved = await handleSaveProject(false)
+        if (saved) {
+          await window.boletimApi.setDirtyState(false)
+          await window.boletimApi.quitApp()
+        }
+      })()
+    })
+  }, [handleSaveProject])
 
   const coverPages = includeCover ? 1 : 0
   const tocStartPage = coverPages + 1
@@ -711,9 +819,37 @@ export function App(): React.JSX.Element {
         onOpenShortcutsModal={() => setActiveModal('shortcuts')}
         onOpenGuideModal={() => setActiveModal('guide')}
         onOpenHealthModal={() => void handleOpenHealthModal()}
+        onExportDiagnosticZip={() => void handleExportDiagnosticZip()}
         onOpenLogsFolder={() => void window.boletimApi.openLogsFolder()}
         onOpenAboutModal={() => setActiveModal('about')}
       />
+
+      {recoveryInfo?.exists && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-200">
+          <span className="flex items-center gap-2 font-medium">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            Sessão anterior interrompida detectada (Edição {recoveryInfo.editionNumber || '—'} •{' '}
+            {recoveryInfo.documentCount ?? 0} ato(s)). Deseja restaurar?
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleRestoreRecovery()}
+              className="inline-flex items-center gap-1 rounded-md bg-amber-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-800"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Restaurar sessão
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDiscardRecovery()}
+              className="rounded-md border border-amber-400/70 px-2.5 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:text-amber-200 dark:hover:bg-amber-900/50"
+            >
+              Descartar
+            </button>
+          </div>
+        </div>
+      )}
 
       {statusBanner && (
         <div className="flex items-center justify-between border-b border-blue-200 bg-blue-50 px-4 py-1.5 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-200">
@@ -841,6 +977,15 @@ export function App(): React.JSX.Element {
                   }%`
                 }}
               />
+            </div>
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                onClick={() => void window.boletimApi.cancelExport()}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              >
+                Cancelar Exportação
+              </button>
             </div>
           </div>
         </div>

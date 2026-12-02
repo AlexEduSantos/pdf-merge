@@ -11,7 +11,8 @@ import { runGhostscript } from './sanitizer'
 export async function optimizePdfForProfile(
   inputPath: string,
   outputPath: string,
-  profile: ExportProfile
+  profile: ExportProfile,
+  signal?: AbortSignal
 ): Promise<void> {
   const pdfSettings = profile === 'web' ? '/ebook' : '/printer'
 
@@ -27,5 +28,5 @@ export async function optimizePdfForProfile(
     inputPath
   ]
 
-  await runGhostscript(args)
+  await runGhostscript(args, signal)
 }

@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Clock,
   Download,
+  FileArchive,
   FilePlus,
   FilePlus2,
   FolderOpen,
@@ -84,6 +85,7 @@ interface TopMenuBarProps {
   onOpenShortcutsModal: () => void
   onOpenGuideModal: () => void
   onOpenHealthModal: () => void
+  onExportDiagnosticZip: () => void
   onOpenLogsFolder: () => void
   onOpenAboutModal: () => void
 }
@@ -131,6 +133,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   onOpenShortcutsModal,
   onOpenGuideModal,
   onOpenHealthModal,
+  onExportDiagnosticZip,
   onOpenLogsFolder,
   onOpenAboutModal
 }) => {
@@ -170,7 +173,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
 
   const projectName = projectFilePath
     ? projectFilePath.split(/[\\/]/).pop()
-    : `edicao_${editionNumber || 'nova'}.boletim`
+    : `edicao_${editionNumber || 'nova'}.bo`
 
   const itemClass =
     'flex w-full items-center justify-between gap-4 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45 dark:text-zinc-200 dark:hover:bg-zinc-800'
@@ -682,6 +685,17 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 <span className="flex items-center gap-2.5">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                   Verificar Integridade do Sistema
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => run(onExportDiagnosticZip)}
+                className={itemClass}
+              >
+                <span className="flex items-center gap-2.5">
+                  <FileArchive className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                  Exportar Pacote de Diagnóstico (.zip)
                 </span>
               </button>
 

@@ -28,6 +28,12 @@ win:
     - target: portable
       arch:
         - x64
+fileAssociations:
+  - ext: bo
+    name: BoletimOficialProject
+    description: Projeto de Edição do Boletim Oficial
+    icon: build/bo-file-icon.ico
+    role: Editor
 nsis:
   oneClick: false
   perMachine: false

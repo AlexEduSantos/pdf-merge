@@ -45,13 +45,61 @@ export interface DocumentItem {
 }
 
 /**
- * Estrutura serializada no arquivo de projeto local (.boletim.json).
+ * Estrutura serializada no arquivo de projeto local (.bo / legado .boletim.json).
  */
 export interface BoletimProject {
   version: string
+  createdAt?: string
+  updatedAt?: string
   metadata: EditionMetadata
   documents: DocumentItem[]
   categoryOrder?: string[]
+}
+
+/**
+ * Contrato oficial do `manifest.json` interno de um pacote portátil `.bo` (ZIP).
+ */
+export interface BoManifest {
+  schemaVersion: 1
+  appVersion: string
+  createdAt: string
+  updatedAt: string
+  edition: {
+    number: string
+    dateISO: string
+    dateFormatted: string
+    municipalityHeaderText?: string
+    includeCover: boolean
+    includeToc: boolean
+    isComplementary: boolean
+  }
+  categoryOrder?: string[]
+  documents: Array<{
+    id: string
+    originalFileName: string
+    title: string
+    description?: string
+    category: string
+    pageCount: number
+  }>
+}
+
+/**
+ * Informações sobre um arquivo de auto-save de recuperação disponível na inicialização.
+ */
+export interface RecoveryInfo {
+  exists: boolean
+  editionNumber?: string
+  updatedAt?: string
+  documentCount?: number
+}
+
+/**
+ * Resultado da exportação do pacote de diagnóstico offline (.zip).
+ */
+export interface DiagnosticExportResult {
+  filePath: string
+  includedFiles: string[]
 }
 
 /**
@@ -87,6 +135,8 @@ export interface TocEntry {
  * Resultado da abertura/seleção de arquivos PDF via diálogo nativo.
  */
 export interface ImportedPdfInfo {
+  /** UUID gerado ao copiar o PDF para a pasta de sessão (assets/<id>.pdf) */
+  id?: string
   filePath: string
   fileName: string
   sanitizedTitle: string
@@ -166,14 +216,23 @@ export const IPC_CHANNELS = {
   PROJECT_SAVE: 'project:save',
   PROJECT_LOAD: 'project:load',
   PROJECT_LOAD_BY_PATH: 'project:loadByPath',
+  PROJECT_AUTOSAVE: 'project:autosave',
+  PROJECT_CHECK_RECOVERY: 'project:checkRecovery',
+  PROJECT_RESTORE_RECOVERY: 'project:restoreRecovery',
+  PROJECT_DISCARD_RECOVERY: 'project:discardRecovery',
+  PROJECT_OPEN_FROM_OS: 'project:openFromOs',
+  PROJECT_CONSUME_INITIAL_OS_FILE: 'project:consumeInitialOsFile',
   PDF_GENERATE_PREVIEW: 'pdf:generatePreview',
   PDF_EXPORT_FINAL: 'pdf:exportFinal',
+  PDF_CANCEL_EXPORT: 'pdf:cancelExport',
   PDF_EXPORT_PROGRESS: 'pdf:exportProgress',
   APP_QUIT: 'app:quit',
   APP_SET_DIRTY_STATE: 'app:setDirtyState',
+  APP_REQUEST_SAVE_AND_QUIT: 'app:requestSaveAndQuit',
   WINDOW_SET_TITLEBAR_THEME: 'window:setTitleBarTheme',
   SYSTEM_CHECK_HEALTH: 'system:checkHealth',
   SYSTEM_OPEN_LOGS_FOLDER: 'system:openLogsFolder',
+  SYSTEM_EXPORT_DIAGNOSTIC_ZIP: 'system:exportDiagnosticZip',
   LAYOUT_GET_CONFIG: 'layout:getConfig',
   LAYOUT_SAVE_CONFIG: 'layout:saveConfig',
   LAYOUT_REPLACE_TEMPLATE: 'layout:replaceTemplate'
@@ -236,8 +295,16 @@ export interface BoletimIpcApi {
   saveProject: (request: ProjectSaveRequest) => Promise<ProjectSaveResult>
   loadProject: () => Promise<ProjectLoadResult>
   loadProjectByPath: (filePath: string) => Promise<ProjectLoadResult>
+  autosaveProject: (project: BoletimProject) => Promise<void>
+  checkRecovery: () => Promise<RecoveryInfo>
+  restoreRecovery: () => Promise<ProjectLoadResult>
+  discardRecovery: () => Promise<void>
+  consumeInitialOsFile: () => Promise<string | null>
+  onOpenProjectFromOs: (callback: (filePath: string) => void) => () => void
+  onRequestSaveAndQuit: (callback: () => void) => () => void
   generatePreview: (request: GeneratePreviewRequest) => Promise<Uint8Array>
   exportFinal: (request: ExportFinalRequest) => Promise<ExportFinalResult>
+  cancelExport: () => Promise<void>
   onExportProgress: (callback: (progress: ExportProgress) => void) => () => void
   getPathForFile: (file: File) => string
   quitApp: () => Promise<void>
@@ -245,6 +312,7 @@ export interface BoletimIpcApi {
   setTitleBarTheme: (resolvedTheme: 'light' | 'dark') => Promise<void>
   checkSystemHealth: () => Promise<SystemHealthReport>
   openLogsFolder: () => Promise<void>
+  exportDiagnosticZip: (project: BoletimProject) => Promise<DiagnosticExportResult>
   getLayoutConfig: () => Promise<LayoutConfig>
   saveLayoutConfig: (config: LayoutConfig) => Promise<void>
   replaceTemplate: (kind: 'cover' | 'header') => Promise<{ canceled: boolean; filePath?: string }>
