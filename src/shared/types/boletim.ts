@@ -14,6 +14,8 @@ export interface EditionMetadata {
   includeCover?: boolean
   /** Define se o Sumário dinâmico será incluído (padrão: true) */
   includeToc?: boolean
+  /** Define se a edição é Complementar (adiciona "- Complementar" após o nº da edição) */
+  isComplementary?: boolean
 }
 
 /**
@@ -163,12 +165,32 @@ export const IPC_CHANNELS = {
   PDF_INSPECT_FILES: 'pdf:inspectFiles',
   PROJECT_SAVE: 'project:save',
   PROJECT_LOAD: 'project:load',
+  PROJECT_LOAD_BY_PATH: 'project:loadByPath',
   PDF_GENERATE_PREVIEW: 'pdf:generatePreview',
   PDF_EXPORT_FINAL: 'pdf:exportFinal',
   PDF_EXPORT_PROGRESS: 'pdf:exportProgress',
   APP_QUIT: 'app:quit',
-  WINDOW_SET_TITLEBAR_THEME: 'window:setTitleBarTheme'
+  APP_SET_DIRTY_STATE: 'app:setDirtyState',
+  WINDOW_SET_TITLEBAR_THEME: 'window:setTitleBarTheme',
+  SYSTEM_CHECK_HEALTH: 'system:checkHealth',
+  SYSTEM_OPEN_LOGS_FOLDER: 'system:openLogsFolder',
+  LAYOUT_GET_CONFIG: 'layout:getConfig',
+  LAYOUT_SAVE_CONFIG: 'layout:saveConfig',
+  LAYOUT_REPLACE_TEMPLATE: 'layout:replaceTemplate'
 } as const
+
+export interface SystemHealthReport {
+  appVersion: string
+  ghostscriptAvailable: boolean
+  ghostscriptPath: string
+  coverTemplateAvailable: boolean
+  coverTemplatePath: string
+  headerTemplateAvailable: boolean
+  headerTemplatePath: string
+  layoutConfigAvailable: boolean
+  layoutConfigPath: string
+  logsPath: string
+}
 
 export interface ProjectSaveRequest {
   project: BoletimProject
@@ -213,10 +235,17 @@ export interface BoletimIpcApi {
   inspectPdfFiles: (filePaths: string[]) => Promise<ImportedPdfInfo[]>
   saveProject: (request: ProjectSaveRequest) => Promise<ProjectSaveResult>
   loadProject: () => Promise<ProjectLoadResult>
+  loadProjectByPath: (filePath: string) => Promise<ProjectLoadResult>
   generatePreview: (request: GeneratePreviewRequest) => Promise<Uint8Array>
   exportFinal: (request: ExportFinalRequest) => Promise<ExportFinalResult>
   onExportProgress: (callback: (progress: ExportProgress) => void) => () => void
   getPathForFile: (file: File) => string
   quitApp: () => Promise<void>
+  setDirtyState: (isDirty: boolean) => Promise<void>
   setTitleBarTheme: (resolvedTheme: 'light' | 'dark') => Promise<void>
+  checkSystemHealth: () => Promise<SystemHealthReport>
+  openLogsFolder: () => Promise<void>
+  getLayoutConfig: () => Promise<LayoutConfig>
+  saveLayoutConfig: (config: LayoutConfig) => Promise<void>
+  replaceTemplate: (kind: 'cover' | 'header') => Promise<{ canceled: boolean; filePath?: string }>
 }

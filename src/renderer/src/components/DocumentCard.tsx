@@ -1,19 +1,15 @@
-import React, { useState } from 'react'
+import React from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import {
-  AlertTriangle,
-  ChevronDown,
-  ChevronUp,
-  FileWarning,
-  GripVertical,
-  RefreshCw,
-  Trash2
-} from 'lucide-react'
-import { DEFAULT_CATEGORIES, type DocumentItem } from '@shared/types'
+import { AlertTriangle, FileWarning, GripVertical, RefreshCw, Trash2 } from 'lucide-react'
+import type { DocumentItem } from '@shared/types'
+import { CategoryCombobox } from './CategoryCombobox'
 
 interface DocumentCardProps {
   doc: DocumentItem
+  categories: string[]
+  isSelected: boolean
+  onSelect: (doc: DocumentItem) => void
   onUpdate: (id: string, patch: Partial<DocumentItem>) => void
   onReplaceFile: (id: string) => void
   onRemove: (id: string) => void
@@ -21,12 +17,13 @@ interface DocumentCardProps {
 
 export const DocumentCard: React.FC<DocumentCardProps> = ({
   doc,
+  categories,
+  isSelected,
+  onSelect,
   onUpdate,
   onReplaceFile,
   onRemove
 }) => {
-  const [showDescription, setShowDescription] = useState(Boolean(doc.description))
-
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: doc.id
   })
@@ -43,136 +40,119 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
         : `Págs. ${doc.startPage}–${doc.endPage}`
       : `${doc.pageCount} pág(s)`
 
-  const datalistId = `categories-${doc.id}`
-
   return (
     <div
       ref={setNodeRef}
       style={style}
-      className={`rounded-lg border bg-white p-3 transition dark:bg-zinc-900 ${
+      onClick={() => onSelect(doc)}
+      className={`cursor-pointer rounded-xl border bg-white p-3 transition dark:bg-zinc-900 ${
         isDragging
           ? 'z-20 border-blue-500 opacity-90 shadow-lg'
-          : 'border-slate-200 shadow-2xs dark:border-zinc-800'
+          : isSelected
+            ? 'border-[#1e293b] ring-1 ring-[#1e293b]/15 shadow-xs dark:border-blue-500 dark:ring-blue-500/20'
+            : 'border-slate-200/90 hover:border-slate-300 shadow-2xs dark:border-zinc-800 dark:hover:border-zinc-700'
       } ${doc.fileMissing ? 'border-amber-400 bg-amber-50/40 dark:border-amber-600/70 dark:bg-amber-950/20' : ''}`}
     >
-      <div className="flex items-start gap-2">
-        {/* Drag handle */}
+      {/* Linha 1: Drag handle + Título + Badge de páginas */}
+      <div className="flex items-center gap-1.5">
         <button
           type="button"
           {...attributes}
           {...listeners}
+          onClick={(e) => e.stopPropagation()}
           title="Arrastar para reordenar"
-          className="mt-1 cursor-grab rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 active:cursor-grabbing dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-300"
+          className="-ml-1 cursor-grab rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 active:cursor-grabbing dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-300"
         >
           <GripVertical className="h-4 w-4" />
         </button>
 
-        <div className="min-w-0 flex-1 space-y-2">
-          {/* Top row: arquivo original + badge de paginação */}
-          <div className="flex items-center justify-between gap-2">
-            <span
-              className="truncate text-[11px] font-medium text-slate-500 dark:text-zinc-400"
-              title={doc.filePath}
-            >
-              {doc.fileName} ({doc.pageCount} {doc.pageCount === 1 ? 'página' : 'páginas'})
-            </span>
-            <span className="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-              {pageBadge}
-            </span>
-          </div>
+        <input
+          type="text"
+          value={doc.title}
+          onChange={(e) => onUpdate(doc.id, { title: e.target.value })}
+          onFocus={() => onSelect(doc)}
+          placeholder="Título do documento no sumário"
+          className="h-7 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 text-sm font-bold text-slate-900 hover:border-slate-200 focus:border-blue-600 focus:bg-white focus:outline-none dark:text-zinc-100 dark:hover:border-zinc-700 dark:focus:border-blue-500 dark:focus:bg-zinc-950"
+        />
 
-          {doc.fileMissing && (
-            <div className="flex items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-100/70 px-2.5 py-1.5 text-xs text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200">
-              <span className="flex items-center gap-1.5 font-medium">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
-                Arquivo não encontrado no disco
-              </span>
-              <button
-                type="button"
-                onClick={() => onReplaceFile(doc.id)}
-                className="inline-flex items-center gap-1 rounded bg-amber-700 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-amber-800"
-              >
-                <FileWarning className="h-3 w-3" />
-                Localizar
-              </button>
-            </div>
-          )}
+        <span
+          className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+            isSelected
+              ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-200'
+              : 'bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-300'
+          }`}
+        >
+          {pageBadge}
+        </span>
+      </div>
 
-          {/* Título editável */}
-          <input
-            type="text"
-            value={doc.title}
-            onChange={(e) => onUpdate(doc.id, { title: e.target.value })}
-            placeholder="Título do documento no sumário"
-            className="h-8 w-full rounded-md border border-slate-300 bg-white px-2.5 text-sm font-medium text-slate-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-blue-500"
-          />
+      {doc.fileMissing && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="mt-2 flex items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-100/70 px-2.5 py-1.5 text-xs text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200"
+        >
+          <span className="flex items-center gap-1.5 font-medium">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
+            Arquivo não encontrado no disco
+          </span>
+          <button
+            type="button"
+            onClick={() => onReplaceFile(doc.id)}
+            className="inline-flex items-center gap-1 rounded bg-amber-700 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-amber-800"
+          >
+            <FileWarning className="h-3 w-3" />
+            Localizar
+          </button>
+        </div>
+      )}
 
-          {/* Categoria / Órgão (combobox com lista predefinida + digitação livre) */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="min-w-[180px] flex-1">
-              <input
-                type="text"
-                list={datalistId}
-                value={doc.category}
-                onChange={(e) => onUpdate(doc.id, { category: e.target.value })}
-                placeholder="Categoria / Órgão"
-                className="h-7 w-full rounded-md border border-slate-300 bg-slate-50 px-2 text-xs font-medium text-slate-700 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200 dark:focus:border-blue-500"
-              />
-              <datalist id={datalistId}>
-                {DEFAULT_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat} />
-                ))}
-              </datalist>
-            </div>
+      {/* Linha 2: Categoria / Órgão */}
+      <div className="mt-2">
+        <CategoryCombobox
+          value={doc.category}
+          categories={categories}
+          onChange={(nextCategory) => onUpdate(doc.id, { category: nextCategory })}
+          onFocus={() => onSelect(doc)}
+        />
+      </div>
 
-            <button
-              type="button"
-              onClick={() => setShowDescription((prev) => !prev)}
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 px-2 text-[11px] font-medium text-slate-600 hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            >
-              {showDescription ? (
-                <>
-                  <ChevronUp className="h-3 w-3" />
-                  Ocultar ementa
-                </>
-              ) : (
-                <>
-                  <ChevronDown className="h-3 w-3" />
-                  Ementa
-                </>
-              )}
-            </button>
+      {/* Linha 3: Ementa / Descrição */}
+      <div className="mt-2">
+        <textarea
+          rows={2}
+          value={doc.description ?? ''}
+          onChange={(e) => onUpdate(doc.id, { description: e.target.value })}
+          onFocus={() => onSelect(doc)}
+          placeholder="Ementa ou resumo exibido no sumário (opcional)..."
+          className="w-full resize-none rounded-md border border-transparent bg-transparent px-1 py-0.5 text-xs leading-relaxed text-slate-600 hover:border-slate-200 focus:border-blue-600 focus:bg-white focus:outline-none dark:text-zinc-400 dark:hover:border-zinc-700 dark:focus:border-blue-500 dark:focus:bg-zinc-950"
+        />
+      </div>
 
-            <button
-              type="button"
-              onClick={() => onReplaceFile(doc.id)}
-              title="Substituir arquivo PDF mantendo posição e textos"
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 px-2 text-[11px] font-medium text-slate-600 hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            >
-              <RefreshCw className="h-3 w-3" />
-              Substituir
-            </button>
+      {/* Rodapé do card: contagem de páginas + ações */}
+      <div className="mt-1.5 flex items-center justify-between border-t border-slate-100 pt-2 dark:border-zinc-800">
+        <span className="truncate text-[11px] text-slate-400 dark:text-zinc-500" title={doc.filePath}>
+          {doc.pageCount} {doc.pageCount === 1 ? 'página anexada' : 'páginas anexadas'} •{' '}
+          {doc.fileName}
+        </span>
 
-            <button
-              type="button"
-              onClick={() => onRemove(doc.id)}
-              title="Remover da fila"
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-red-200 px-2 text-[11px] font-medium text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
-            >
-              <Trash2 className="h-3 w-3" />
-            </button>
-          </div>
+        <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            onClick={() => onReplaceFile(doc.id)}
+            title="Substituir arquivo PDF mantendo posição e textos"
+            className="rounded p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+          </button>
 
-          {/* Descrição / Ementa expansível */}
-          {showDescription && (
-            <textarea
-              rows={2}
-              value={doc.description ?? ''}
-              onChange={(e) => onUpdate(doc.id, { description: e.target.value })}
-              placeholder="Ementa ou resumo curto exibido abaixo do título no sumário (opcional)..."
-              className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200 dark:focus:border-blue-500"
-            />
-          )}
+          <button
+            type="button"
+            onClick={() => onRemove(doc.id)}
+            title="Remover da fila"
+            className="rounded p-1 text-slate-400 transition hover:bg-red-50 hover:text-red-600 dark:text-zinc-500 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
         </div>
       </div>
     </div>

@@ -4,9 +4,9 @@
     "height": 841.89
   },
   "header": {
-    "height": 130,
-    "marginTopBelowHeader": 16,
-    "marginBottom": 20,
+    "height": 100,
+    "marginTopBelowHeader": 10,
+    "marginBottom": 0,
     "marginLeft": 20,
     "marginRight": 20
   },

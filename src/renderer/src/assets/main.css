@@ -8,6 +8,32 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
+  color-scheme: light;
+  font-family: 'Segoe UI', Inter, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+html.dark,
+html.dark body {
+  color-scheme: dark;
+}
+
+::selection {
+  background-color: rgb(37 99 235 / 0.22);
+}
+
+html.dark ::selection {
+  background-color: rgb(96 165 250 / 0.3);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(148 163 184 / 0.55) transparent;
+}
+
+html.dark * {
+  scrollbar-color: rgb(82 82 91 / 0.7) transparent;
 }
 
 .app-drag {

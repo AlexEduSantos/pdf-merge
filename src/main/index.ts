@@ -1,8 +1,8 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, dialog, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import { registerIpcHandlers } from './ipc/handlers'
+import { getDirtyState, registerIpcHandlers, setDirtyState } from './ipc/handlers'
 import { getLogFilePath, logger } from './utils/logger'
 
 process.on('uncaughtException', (error) => {
@@ -27,9 +27,9 @@ function createWindow(): void {
     ...(process.platform === 'win32'
       ? {
           titleBarOverlay: {
-            color: '#f8fafc',
-            symbolColor: '#334155',
-            height: 36
+            color: '#18202c',
+            symbolColor: '#e2e8f0',
+            height: 34
           }
         }
       : {}),
@@ -44,6 +44,24 @@ function createWindow(): void {
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
+  })
+
+  mainWindow.on('close', (event) => {
+    if (!getDirtyState()) return
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: 'warning',
+      buttons: ['Sair sem salvar', 'Cancelar'],
+      defaultId: 1,
+      cancelId: 1,
+      title: 'Alterações não salvas',
+      message: 'Existem alterações não salvas no projeto atual.',
+      detail: 'Deseja realmente sair e descartar as alterações pendentes?'
+    })
+    if (choice === 1) {
+      event.preventDefault()
+    } else {
+      setDirtyState(false)
+    }
   })
 
   mainWindow.webContents.on('render-process-gone', (_event, details) => {

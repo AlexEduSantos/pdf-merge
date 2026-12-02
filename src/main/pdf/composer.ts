@@ -42,10 +42,17 @@ function getResourceBaseDir(): string {
 }
 
 /**
+ * Retorna o caminho absoluto do arquivo `layout.config.json`.
+ */
+export function getLayoutConfigPath(): string {
+  return join(getResourceBaseDir(), 'layout.config.json')
+}
+
+/**
  * Carrega o arquivo `layout.config.json` do diretório de recursos/projeto.
  */
 export function loadLayoutConfig(customPath?: string): LayoutConfig {
-  const configPath = customPath ?? join(getResourceBaseDir(), 'layout.config.json')
+  const configPath = customPath ?? getLayoutConfigPath()
   if (!existsSync(configPath)) {
     throw new Error(`Arquivo layout.config.json não encontrado em: ${configPath}`)
   }
@@ -149,7 +156,8 @@ export async function composeBoletimPdf(options: ComposeOptions): Promise<Uint8A
       width: pageWidth,
       height: pageHeight
     })
-    const editionLabel = `Edição nº ${options.metadata.editionNumber}`
+    const complementarySuffix = options.metadata.isComplementary ? ' - Complementar' : ''
+    const editionLabel = `Edição nº ${options.metadata.editionNumber}${complementarySuffix}`
     drawAlignedText(coverPage, editionLabel, layout.cover.editionText, fontBold)
     drawAlignedText(coverPage, options.metadata.formattedDate, layout.cover.dateText, fontRegular)
   }
@@ -168,9 +176,10 @@ export async function composeBoletimPdf(options: ComposeOptions): Promise<Uint8A
     ;[embeddedHeader] = await pdfDoc.embedPages([headerTemplateDoc.getPage(0)])
   }
 
+  const complementarySuffix = options.metadata.isComplementary ? ' - Complementar' : ''
   const subtitle =
     options.metadata.municipalityHeaderText ||
-    `Telêmaco Borba, ${options.metadata.formattedDate} - Edição ${options.metadata.editionNumber}`
+    `Telêmaco Borba, ${options.metadata.formattedDate} - Edição ${options.metadata.editionNumber}${complementarySuffix}`
 
   // 3. Sumário Dinâmico (opcional)
   const marginLeft = layout.header.marginLeft

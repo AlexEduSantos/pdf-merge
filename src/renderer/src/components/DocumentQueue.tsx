@@ -24,6 +24,9 @@ interface DocumentQueueProps {
   onDateChange: (isoDate: string) => void
   onEditionChange: (editionNumber: string) => void
   documents: DocumentItem[]
+  categories: string[]
+  selectedDocumentId: string | null
+  onSelectDocument: (doc: DocumentItem) => void
   includeCover: boolean
   includeToc: boolean
   tocPageCount: number
@@ -43,6 +46,9 @@ export const DocumentQueue: React.FC<DocumentQueueProps> = ({
   onDateChange,
   onEditionChange,
   documents,
+  categories,
+  selectedDocumentId,
+  onSelectDocument,
   includeCover,
   includeToc,
   tocPageCount,
@@ -120,14 +126,12 @@ export const DocumentQueue: React.FC<DocumentQueueProps> = ({
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-4 pt-1 pb-2.5">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
-              Fila de Atos Oficiais
-            </h2>
-            <span className="inline-flex min-w-[22px] items-center justify-center rounded-full bg-slate-200/80 px-1.5 py-0.5 text-[11px] font-bold text-slate-700 dark:bg-zinc-800 dark:text-zinc-300">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-zinc-100">Atos Oficiais</h2>
+            <span className="inline-flex min-w-[22px] items-center justify-center rounded-full bg-slate-200/80 px-1.5 py-0.5 text-[11px] font-bold text-slate-700 tabular-nums dark:bg-zinc-800 dark:text-zinc-300">
               {documents.length}
             </span>
           </div>
-          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-zinc-400">
+          <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-zinc-400">
             {structureSummary} • Total:{' '}
             <strong className="font-semibold text-slate-700 dark:text-zinc-200">
               {totalPages} {totalPages === 1 ? 'pág.' : 'págs.'}
@@ -150,7 +154,7 @@ export const DocumentQueue: React.FC<DocumentQueueProps> = ({
           <button
             type="button"
             onClick={onAddFilesClick}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-900 px-3 text-xs font-semibold text-white shadow-2xs transition hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1e293b] px-3 text-xs font-semibold text-white shadow-2xs transition hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
           >
             <Plus className="h-3.5 w-3.5" />
             Adicionar PDFs
@@ -210,6 +214,9 @@ export const DocumentQueue: React.FC<DocumentQueueProps> = ({
                   <DocumentCard
                     key={doc.id}
                     doc={doc}
+                    categories={categories}
+                    isSelected={doc.id === selectedDocumentId}
+                    onSelect={onSelectDocument}
                     onUpdate={onUpdateDocument}
                     onReplaceFile={onReplaceFile}
                     onRemove={onRemoveDocument}

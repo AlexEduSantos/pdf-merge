@@ -1,0 +1,190 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-02T11:59:00.000Z",
+  "title": "Design System: Gerador de Boletim Oficial — Telêmaco Borba",
+  "extensions": {
+    "colorMeta": {
+      "civic-navy": {
+        "role": "primary",
+        "displayName": "Civic Navy",
+        "canonical": "#18202c",
+        "tonalRamp": ["#0b0f15", "#111720", "#18202c", "#243042", "#384861", "#5b6e8a", "#94a3b8", "#e2e8f0"]
+      },
+      "ink-slate": {
+        "role": "primary",
+        "displayName": "Ink Slate",
+        "canonical": "#1e293b",
+        "tonalRamp": ["#0f172a", "#1e293b", "#334155", "#475569", "#64748b", "#94a3b8", "#cbd5e1", "#f1f5f9"]
+      },
+      "action-blue": {
+        "role": "primary",
+        "displayName": "Action Blue",
+        "canonical": "#1d4ed8",
+        "tonalRamp": ["#1e3a8a", "#1e40af", "#1d4ed8", "#2563eb", "#3b82f6", "#60a5fa", "#93c5fd", "#eff6ff"]
+      },
+      "canvas-desk": {
+        "role": "neutral",
+        "displayName": "Canvas Desk",
+        "canonical": "#cbd2d9",
+        "tonalRamp": ["#1f2933", "#3e4c59", "#616e7c", "#7b8794", "#9aa5b1", "#cbd2d9", "#e4e7eb", "#f5f7fa"]
+      },
+      "status-saved": {
+        "role": "semantic",
+        "displayName": "Status Saved",
+        "canonical": "#10b981",
+        "tonalRamp": ["#064e3b", "#065f46", "#047857", "#059669", "#10b981", "#34d399", "#6ee7b7", "#ecfdf5"]
+      },
+      "status-unsaved": {
+        "role": "semantic",
+        "displayName": "Status Unsaved",
+        "canonical": "#f59e0b",
+        "tonalRamp": ["#78350f", "#92400e", "#b45309", "#d97706", "#f59e0b", "#fbbf24", "#fcd34d", "#fffbeb"]
+      },
+      "status-danger": {
+        "role": "semantic",
+        "displayName": "Status Danger",
+        "canonical": "#dc2626",
+        "tonalRamp": ["#7f1d1d", "#991b1b", "#b91c1c", "#dc2626", "#ef4444", "#f87171", "#fca5a5", "#fef2f2"]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Title",
+        "purpose": "Títulos de seção, títulos de atos oficiais na fila e cabeçalhos de modais."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Ementas, textos explicativos de modais e mensagens de estado."
+      },
+      "control": {
+        "displayName": "Control",
+        "purpose": "Botões, itens de menu, campos de formulário e controles de navegação."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Labels de campos, cabeçalho uppercase de configuração e badges tabulares."
+      }
+    },
+    "shadows": [
+      {
+        "name": "card-subtle",
+        "value": "0 1px 2px rgba(15, 23, 42, 0.04)",
+        "purpose": "Separação discreta de cartões sobre o fundo da fila."
+      },
+      {
+        "name": "overlay-menu",
+        "value": "0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)",
+        "purpose": "Menus dropdown, combobox via Portal e folha A4 do preview."
+      },
+      {
+        "name": "modal-dialog",
+        "value": "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
+        "purpose": "Diálogos centrados com backdrop blur."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state-fast",
+        "value": "150ms cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "Transições de hover, foco, switches e abertura de menus."
+      }
+    ],
+    "breakpoints": [
+      { "name": "min-window", "value": "1024px" },
+      { "name": "xl", "value": "1280px" },
+      { "name": "2xl", "value": "1536px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Ação principal da coluna de atos oficiais (+ Adicionar PDFs) e confirmação de modais.",
+      "html": "<button class=\"ds-btn-primary\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\"><path d=\"M12 5v14M5 12h14\"/></svg>Adicionar PDFs</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: none; border-radius: 8px; background: #1e293b; color: #ffffff; font: 600 12px/1 'Segoe UI', Inter, sans-serif; cursor: pointer; box-shadow: 0 1px 2px rgba(15,23,42,0.06); transition: background 150ms ease; } .ds-btn-primary:hover { background: #334155; } .ds-btn-primary:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Toolbar Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Botões auxiliares na fila e barra de pré-visualização (Ordenar, Ajustar, Atualizar).",
+      "html": "<button class=\"ds-btn-secondary\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m21 16-4 4-4-4\"/><path d=\"M17 20V4\"/><path d=\"m3 8 4-4 4 4\"/><path d=\"M7 4v16\"/></svg>Ordenar</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid #e2e8f0; border-radius: 8px; background: #ffffff; color: #334155; font: 500 12px/1 'Segoe UI', Inter, sans-serif; cursor: pointer; box-shadow: 0 1px 2px rgba(15,23,42,0.04); transition: background 150ms ease, border-color 150ms ease; } .ds-btn-secondary:hover { background: #f8fafc; border-color: #cbd5e1; } .ds-btn-secondary:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }"
+    },
+    {
+      "name": "Save Status Badge",
+      "kind": "chip",
+      "refersTo": "badge-saved",
+      "description": "Indicador de monitoramento de salvamento na barra de título escura.",
+      "html": "<div class=\"ds-badges\"><span class=\"ds-badge-saved\"><span class=\"ds-dot-saved\"></span>Salvo</span><span class=\"ds-badge-unsaved\"><span class=\"ds-dot-unsaved\"></span>Não salvo</span></div>",
+      "css": ".ds-badges { display: inline-flex; gap: 8px; padding: 8px 12px; background: #18202c; border-radius: 8px; } .ds-badge-saved, .ds-badge-unsaved { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 9999px; font: 600 10px/1.4 'Segoe UI', Inter, sans-serif; } .ds-badge-saved { background: rgba(16,185,129,0.2); color: #6ee7b7; border: 1px solid rgba(52,211,153,0.3); } .ds-badge-unsaved { background: rgba(245,158,11,0.2); color: #fcd34d; border: 1px solid rgba(251,191,36,0.3); } .ds-dot-saved, .ds-dot-unsaved { width: 6px; height: 6px; border-radius: 9999px; } .ds-dot-saved { background: #34d399; } .ds-dot-unsaved { background: #fbbf24; }"
+    },
+    {
+      "name": "Category Combobox",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Seletor customizado de Categoria/Órgão com digitação livre e lista via Portal.",
+      "html": "<div class=\"ds-combobox\"><input class=\"ds-combobox-input\" value=\"Poder Executivo\" readonly /><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m6 9 6 6 6-6\"/></svg></div>",
+      "css": ".ds-combobox { display: inline-flex; align-items: center; width: 224px; height: 28px; padding: 0 8px; border: 1px solid #e2e8f0; border-radius: 6px; background: #f8fafc; color: #334155; transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease; } .ds-combobox:focus-within { border-color: #2563eb; background: #ffffff; box-shadow: 0 0 0 2px rgba(37,99,235,0.15); } .ds-combobox-input { flex: 1; min-width: 0; border: none; background: transparent; color: inherit; font: 500 12px/1 'Segoe UI', Inter, sans-serif; outline: none; }"
+    },
+    {
+      "name": "Preview Section Anchors",
+      "kind": "nav",
+      "description": "Controle segmentado para saltar rapidamente para Capa, Sumário ou Atos Oficiais.",
+      "html": "<div class=\"ds-anchors\"><button class=\"ds-anchor\">Capa<span class=\"ds-anchor-dot\"></span></button><button class=\"ds-anchor\">Sumário<span class=\"ds-anchor-dot\"></span></button><button class=\"ds-anchor ds-anchor-active\">Atos Oficiais<span class=\"ds-anchor-count\">2 atos</span></button></div>",
+      "css": ".ds-anchors { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 8px; background: #f1f5f9; font-family: 'Segoe UI', Inter, sans-serif; } .ds-anchor { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: none; border-radius: 6px; background: transparent; color: #475569; font: 500 12px/1.2 'Segoe UI', Inter, sans-serif; cursor: pointer; transition: background 150ms ease, color 150ms ease; } .ds-anchor:hover { color: #0f172a; } .ds-anchor-active { background: #ffffff; color: #0f172a; font-weight: 600; box-shadow: 0 1px 2px rgba(15,23,42,0.06); } .ds-anchor-dot { width: 6px; height: 6px; border-radius: 9999px; background: #10b981; } .ds-anchor-count { padding: 1px 6px; border-radius: 4px; background: #dbeafe; color: #1e40af; font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Selected Document Card",
+      "kind": "card",
+      "refersTo": "card-document",
+      "description": "Cartão de ato oficial selecionado na fila com badge de páginas e metadados.",
+      "html": "<div class=\"ds-doc-card\"><div class=\"ds-doc-top\"><span class=\"ds-doc-title\">Lei Complementar nº 113/2026</span><span class=\"ds-doc-pages\">Págs. 3–5</span></div><div class=\"ds-doc-desc\">Dispõe sobre a estrutura do plano de cargos, carreiras e vencimentos...</div><div class=\"ds-doc-footer\">3 páginas anexadas • Lei_113_2026.pdf</div></div>",
+      "css": ".ds-doc-card { width: 340px; padding: 12px; border: 1px solid #1e293b; border-radius: 12px; background: #ffffff; box-shadow: 0 0 0 1px rgba(30,41,59,0.12); font-family: 'Segoe UI', Inter, sans-serif; } .ds-doc-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .ds-doc-title { font-size: 13px; font-weight: 700; color: #0f172a; } .ds-doc-pages { padding: 2px 8px; border-radius: 6px; background: #dbeafe; color: #1e40af; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; } .ds-doc-desc { margin-top: 8px; font-size: 12px; line-height: 1.45; color: #475569; } .ds-doc-footer { margin-top: 10px; padding-top: 8px; border-top: 1px solid #f1f5f9; font-size: 11px; color: #94a3b8; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Mesa Editorial Cívica",
+    "overview": "A interface funciona como uma mesa de diagramação institucional: limpa, precisa e discreta, concebida para desaparecer ao redor do documento oficial que está sendo montado. Em vez de ornamentos ou gradientes decorativos, o sistema apoia-se em hierarquia tipográfica compacta, superfícies neutras bem separadas (barra de janela escura, coluna de controle à esquerda e prancheta neutra de pré-visualização à direita) e indicadores semânticos sóbrios que comunicam estado de salvamento, seção ativa e paginação de relance.\n\nA experiência foi calibrada para operação diária prolongada em telas desktop Windows, alternando com fluidez entre modo claro, modo escuro e acompanhamento do sistema operacional. O protagonismo visual pertence sempre à folha A4 renderizada no preview e à clareza estrutural da fila de atos oficiais.",
+    "keyCharacteristics": [
+      "Silhueta desktop nativa com barra de título escura fixa (34px) integrada aos controles da janela do Windows e barra de menus clássica (Arquivos, Editar, Exibir, Ajuda).",
+      "Workspace dividido em duas colunas funcionais: configuração + fila ordenável à esquerda e pré-visualização PDF em prancheta contrastada à direita.",
+      "Paleta neutra institucional ancorada em azul-ardósia profundo, com acentos reservados exclusivamente para ações primárias, foco e estados semânticos.",
+      "Numerais tabulares (tabular-nums) em todos os contadores dinâmicos (páginas, zoom, edição e totais) para estabilidade óptica durante a navegação."
+    ],
+    "rules": [
+      {
+        "name": "The Quiet Workbench Rule",
+        "body": "Acentos azuis e semânticos aparecem apenas em foco, seleção ativa, ações primárias e badges de estado; o restante da interface permanece neutro para nunca competir com o PDF em revisão.",
+        "section": "colors"
+      },
+      {
+        "name": "The Constant Titlebar Rule",
+        "body": "A barra de título superior mantém o tom escuro institucional (civic-navy) em ambos os temas, ancorando o aplicativo visualmente como ferramenta desktop dedicada.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Numerals Rule",
+        "body": "Todo dado numérico dinâmico (número da edição, página atual/total, porcentagem de zoom, contagem de atos e badges Págs. X–Y) usa tabular-nums para impedir trepidação horizontal ao navegar.",
+        "section": "typography"
+      },
+      {
+        "name": "The Paper-First Elevation Rule",
+        "body": "A sombra mais pronunciada da tela principal pertence sempre à folha A4 no preview; cards da fila usam borda e anel de seleção, nunca sombras pesadas em repouso.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do manter todos os menus/dropdowns dentro de containers roláveis renderizados via createPortal (position: fixed) para evitar recortes por overflow.",
+      "Do aplicar tabular-nums em qualquer contador de página, zoom, edição ou quantidade de arquivos.",
+      "Do fornecer pares explícitos light e dark: para qualquer classe focus:bg-* ou hover:bg-*, preservando contraste mínimo 4.5:1.",
+      "Do usar title e atalhos de teclado consistentes nos itens de menu e botões de ícone."
+    ],
+    "donts": [
+      "Don't usar <datalist> nativo do navegador para seleção de categorias configuráveis (ele filtra pelo valor atual e quebra o tema escuro).",
+      "Don't adicionar gradientes decorativos, sombras pesadas em cards da fila ou animações de entrada coreografadas na carga do aplicativo.",
+      "Don't colocar bordas coloridas em apenas um lado de cards arredondados; sinalize seleção ou alerta com borda completa e tint suave."
+    ]
+  }
+}

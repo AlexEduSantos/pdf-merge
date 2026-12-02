@@ -44,8 +44,13 @@ export function formatIsoDateToPortuguese(isoDate: string): string {
 /**
  * Monta o texto padrão do cabeçalho municipal.
  */
-export function buildMunicipalityHeaderText(formattedDate: string, editionNumber: string): string {
-  return `Telêmaco Borba, ${formattedDate} - Edição ${editionNumber}`
+export function buildMunicipalityHeaderText(
+  formattedDate: string,
+  editionNumber: string,
+  isComplementary = false
+): string {
+  const suffix = isComplementary ? ' - Complementar' : ''
+  return `Telêmaco Borba, ${formattedDate} - Edição ${editionNumber}${suffix}`
 }
 
 export interface PaginationStructureOptions {

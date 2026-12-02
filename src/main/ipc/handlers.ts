@@ -1,7 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
-import { join } from 'path'
+import { dirname, join } from 'path'
 import { randomUUID } from 'crypto'
 import {
   BoletimProject,
@@ -10,16 +10,34 @@ import {
   GeneratePreviewRequest,
   ImportedPdfInfo,
   IPC_CHANNELS,
+  LayoutConfig,
   ProjectLoadResult,
   ProjectSaveRequest,
-  ProjectSaveResult
+  ProjectSaveResult,
+  SystemHealthReport
 } from '@shared/types'
-import { composeBoletimPdf, exportBoletimPdf } from '../pdf/composer'
+import {
+  composeBoletimPdf,
+  exportBoletimPdf,
+  getLayoutConfigPath,
+  getTemplatePath,
+  loadLayoutConfig
+} from '../pdf/composer'
 import { optimizePdfForProfile } from '../pdf/optimizer'
 import { sanitizePdf } from '../pdf/sanitizer'
 import { inspectPdfFile } from '../utils/fileSanitizer'
-import { hasGhostscriptBinary } from '../utils/ghostscript'
-import { logger } from '../utils/logger'
+import { getGhostscriptPath, hasGhostscriptBinary } from '../utils/ghostscript'
+import { getLogFilePath, logger } from '../utils/logger'
+
+let windowIsDirty = false
+
+export function getDirtyState(): boolean {
+  return windowIsDirty
+}
+
+export function setDirtyState(dirty: boolean): void {
+  windowIsDirty = dirty
+}
 
 const previewSanitizedCache = new Map<string, { mtimeMs: number; sanitizedPath: string }>()
 const previewCacheDir = join(tmpdir(), 'boletim-preview-cache')
@@ -170,6 +188,29 @@ export function registerIpcHandlers(): void {
   })
 
   ipcMain.handle(
+    IPC_CHANNELS.PROJECT_LOAD_BY_PATH,
+    async (_event, filePath: string): Promise<ProjectLoadResult> => {
+      if (!filePath || !existsSync(filePath)) {
+        return { canceled: true }
+      }
+      const raw = readFileSync(filePath, 'utf-8')
+      const parsed = JSON.parse(raw) as BoletimProject
+      const validatedDocuments = parsed.documents.map((doc) => ({
+        ...doc,
+        fileMissing: !existsSync(doc.filePath)
+      }))
+      return {
+        canceled: false,
+        filePath,
+        project: {
+          ...parsed,
+          documents: validatedDocuments
+        }
+      }
+    }
+  )
+
+  ipcMain.handle(
     IPC_CHANNELS.PDF_GENERATE_PREVIEW,
     async (_event, request: GeneratePreviewRequest): Promise<Uint8Array> => {
       const startedAt = Date.now()
@@ -273,20 +314,115 @@ export function registerIpcHandlers(): void {
     }
   )
 
-  ipcMain.handle(IPC_CHANNELS.APP_QUIT, () => {
-    app.quit()
+  ipcMain.handle(IPC_CHANNELS.APP_QUIT, (event) => {
+    const win = getParentWindow(event.sender)
+    if (win) {
+      win.close()
+    } else {
+      app.quit()
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.APP_SET_DIRTY_STATE, (_event, isDirty: boolean) => {
+    windowIsDirty = Boolean(isDirty)
   })
 
   ipcMain.handle(
     IPC_CHANNELS.WINDOW_SET_TITLEBAR_THEME,
-    (event, resolvedTheme: 'light' | 'dark') => {
+    (event, _resolvedTheme: 'light' | 'dark') => {
       const win = getParentWindow(event.sender)
       if (!win || process.platform !== 'win32') return
+      // A titlebar superior permanece escura como na referência
       win.setTitleBarOverlay({
-        color: resolvedTheme === 'dark' ? '#18181b' : '#f8fafc',
-        symbolColor: resolvedTheme === 'dark' ? '#e4e4e7' : '#334155',
-        height: 36
+        color: '#18202c',
+        symbolColor: '#e2e8f0',
+        height: 34
       })
+    }
+  )
+
+  ipcMain.handle(IPC_CHANNELS.SYSTEM_CHECK_HEALTH, (): SystemHealthReport => {
+    const gsPath = getGhostscriptPath()
+    const layoutPath = getLayoutConfigPath()
+    let coverPath = ''
+    let coverOk = false
+    try {
+      coverPath = getTemplatePath('capa-template.pdf')
+      coverOk = existsSync(coverPath)
+    } catch (err) {
+      coverPath = err instanceof Error ? err.message : 'assets/templates/capa-template.pdf'
+    }
+
+    let headerPath = ''
+    let headerOk = false
+    try {
+      headerPath = getTemplatePath('cabecalho-template.pdf')
+      headerOk = existsSync(headerPath)
+    } catch (err) {
+      headerPath = err instanceof Error ? err.message : 'assets/templates/cabecalho-template.pdf'
+    }
+
+    return {
+      appVersion: app.getVersion(),
+      ghostscriptAvailable: hasGhostscriptBinary(),
+      ghostscriptPath: gsPath,
+      coverTemplateAvailable: coverOk,
+      coverTemplatePath: coverPath,
+      headerTemplateAvailable: headerOk,
+      headerTemplatePath: headerPath,
+      layoutConfigAvailable: existsSync(layoutPath),
+      layoutConfigPath: layoutPath,
+      logsPath: dirname(getLogFilePath())
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.SYSTEM_OPEN_LOGS_FOLDER, async () => {
+    const logsDir = dirname(getLogFilePath())
+    mkdirSync(logsDir, { recursive: true })
+    await shell.openPath(logsDir)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.LAYOUT_GET_CONFIG, (): LayoutConfig => {
+    return loadLayoutConfig()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.LAYOUT_SAVE_CONFIG, (_event, config: LayoutConfig) => {
+    const configPath = getLayoutConfigPath()
+    writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf-8')
+    logger.info('layout', 'Configuração de layout atualizada', { configPath })
+  })
+
+  ipcMain.handle(
+    IPC_CHANNELS.LAYOUT_REPLACE_TEMPLATE,
+    async (
+      event,
+      kind: 'cover' | 'header'
+    ): Promise<{ canceled: boolean; filePath?: string }> => {
+      const win = getParentWindow(event.sender)
+      const targetName = kind === 'cover' ? 'capa-template.pdf' : 'cabecalho-template.pdf'
+      const options: Electron.OpenDialogOptions = {
+        title:
+          kind === 'cover'
+            ? 'Selecionar novo Template de Capa (PDF)'
+            : 'Selecionar novo Template de Cabeçalho (PDF)',
+        filters: [{ name: 'Documento PDF', extensions: ['pdf'] }],
+        properties: ['openFile']
+      }
+      const result = win
+        ? await dialog.showOpenDialog(win, options)
+        : await dialog.showOpenDialog(options)
+
+      if (result.canceled || result.filePaths.length === 0) {
+        return { canceled: true }
+      }
+
+      const targetPath = getTemplatePath(targetName)
+      copyFileSync(result.filePaths[0], targetPath)
+      logger.info('layout', `Template ${targetName} substituído`, {
+        source: result.filePaths[0],
+        target: targetPath
+      })
+      return { canceled: false, filePath: targetPath }
     }
   )
 }
