@@ -23,7 +23,7 @@ const ToggleSwitch: React.FC<ToggleSwitchProps> = ({ checked, label, onChange })
       aria-checked={checked}
       onClick={() => onChange(!checked)}
       className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-        checked ? 'bg-[#1e293b] dark:bg-blue-600' : 'bg-slate-300 dark:bg-zinc-700'
+        checked ? 'bg-ink-slate dark:bg-blue-600' : 'bg-slate-300 dark:bg-zinc-700'
       }`}
     >
       <span

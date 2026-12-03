@@ -16,6 +16,7 @@ import {
   ProjectLoadResult,
   ProjectSaveRequest,
   ProjectSaveResult,
+  RecentProjectInfo,
   RecoveryInfo,
   SystemHealthReport
 } from '@shared/types'
@@ -36,12 +37,21 @@ import {
   createSessionDir,
   inspectRecoveryFile,
   loadBoPackage,
+  readBoManifestOnly,
   saveBoPackage
 } from '../utils/boPackage'
 import { inspectPdfFile } from '../utils/fileSanitizer'
 import { getGhostscriptPath, hasGhostscriptBinary } from '../utils/ghostscript'
 import { getLogsDirectory, logger } from '../utils/logger'
 import { assertAllowedExtension, hasAllowedExtension } from '../utils/pathGuard'
+import {
+  getLastExportDir,
+  getLastImportDir,
+  getLastProjectDir,
+  rememberLastExportDir,
+  rememberLastImportDir,
+  rememberLastProjectDir
+} from '../utils/userPrefs'
 
 const previewSanitizedCache = new Map<string, { mtimeMs: number; sanitizedPath: string }>()
 const previewCacheDir = join(os.tmpdir(), 'boletim-preview-cache')
@@ -191,6 +201,71 @@ function loadProjectFileFromDisk(filePath: string): ProjectLoadResult {
   }
 }
 
+function inspectRecentProjectPath(filePath: string): RecentProjectInfo {
+  const fallbackName = basename(filePath).replace(/\.(bo|boletim\.json|json)$/i, '')
+  if (!hasAllowedExtension(filePath, ['.bo', '.json']) || !existsSync(filePath)) {
+    return {
+      filePath,
+      exists: false,
+      editionNumber: fallbackName,
+      isComplementary: false,
+      documentCount: 0,
+      totalPages: 0
+    }
+  }
+
+  try {
+    if (filePath.toLowerCase().endsWith('.bo')) {
+      const manifest = readBoManifestOnly(filePath)
+      if (manifest) {
+        const docPages = manifest.documents.reduce((acc, doc) => acc + (doc.pageCount || 0), 0)
+        const coverPages = manifest.edition.includeCover ? 1 : 0
+        const tocPages = manifest.edition.includeToc && manifest.documents.length > 0 ? 1 : 0
+        return {
+          filePath,
+          exists: true,
+          editionNumber: manifest.edition.number || fallbackName,
+          publicationDate: manifest.edition.dateISO,
+          formattedDate: manifest.edition.dateFormatted,
+          isComplementary: Boolean(manifest.edition.isComplementary),
+          documentCount: manifest.documents.length,
+          totalPages: coverPages + tocPages + docPages,
+          updatedAt: manifest.updatedAt
+        }
+      }
+    } else {
+      const raw = readFileSync(filePath, 'utf-8')
+      const parsed = JSON.parse(raw) as Partial<BoletimProject>
+      const docs = Array.isArray(parsed.documents) ? parsed.documents : []
+      const docPages = docs.reduce((acc, doc) => acc + (doc.pageCount || 0), 0)
+      const includeCover = parsed.metadata?.includeCover ?? true
+      const includeToc = parsed.metadata?.includeToc ?? true
+      return {
+        filePath,
+        exists: true,
+        editionNumber: parsed.metadata?.editionNumber || fallbackName,
+        publicationDate: parsed.metadata?.publicationDate,
+        formattedDate: parsed.metadata?.formattedDate,
+        isComplementary: Boolean(parsed.metadata?.isComplementary),
+        documentCount: docs.length,
+        totalPages: (includeCover ? 1 : 0) + (includeToc && docs.length > 0 ? 1 : 0) + docPages,
+        updatedAt: parsed.updatedAt
+      }
+    }
+  } catch {
+    // fallback silencioso abaixo
+  }
+
+  return {
+    filePath,
+    exists: true,
+    editionNumber: fallbackName,
+    isComplementary: false,
+    documentCount: 0,
+    totalPages: 0
+  }
+}
+
 function getParentWindow(sender: Electron.WebContents): BrowserWindow | undefined {
   return BrowserWindow.fromWebContents(sender) ?? undefined
 }
@@ -237,8 +312,10 @@ function buildSystemHealthReport(): SystemHealthReport {
 export function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.DIALOG_OPEN_PDF_FILES, async (event) => {
     const win = getParentWindow(event.sender)
+    const lastImportDir = getLastImportDir()
     const options: Electron.OpenDialogOptions = {
       title: 'Selecionar Atos Oficiais (PDF)',
+      ...(lastImportDir ? { defaultPath: lastImportDir } : {}),
       filters: [{ name: 'Documentos PDF', extensions: ['pdf'] }],
       properties: ['openFile', 'multiSelections']
     }
@@ -248,13 +325,16 @@ export function registerIpcHandlers(): void {
       return []
     }
 
+    rememberLastImportDir(result.filePaths[0])
     return importAndIsolatePdfFiles(result.filePaths)
   })
 
   ipcMain.handle(IPC_CHANNELS.DIALOG_REPLACE_PDF_FILE, async (event) => {
     const win = getParentWindow(event.sender)
+    const lastImportDir = getLastImportDir()
     const options: Electron.OpenDialogOptions = {
       title: 'Substituir Arquivo PDF',
+      ...(lastImportDir ? { defaultPath: lastImportDir } : {}),
       filters: [{ name: 'Documento PDF', extensions: ['pdf'] }],
       properties: ['openFile']
     }
@@ -264,6 +344,7 @@ export function registerIpcHandlers(): void {
       return null
     }
 
+    rememberLastImportDir(result.filePaths[0])
     const imported = await importAndIsolatePdfFiles([result.filePaths[0]])
     return imported[0] ?? null
   })
@@ -271,6 +352,9 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.PDF_INSPECT_FILES, async (_event, filePaths: string[]) => {
     if (!Array.isArray(filePaths)) return []
     const safePaths = filePaths.filter((p) => hasAllowedExtension(p, ['.pdf']))
+    if (safePaths.length > 0) {
+      rememberLastImportDir(safePaths[0])
+    }
     return importAndIsolatePdfFiles(safePaths)
   })
 
@@ -285,9 +369,11 @@ export function registerIpcHandlers(): void {
       if (!targetPath || request.saveAs || isLegacyJson) {
         const win = getParentWindow(event.sender)
         const edition = request.project.metadata.editionNumber || 'rascunho'
+        const lastProjectDir = getLastProjectDir()
+        const defaultFileName = `edicao_${edition}.bo`
         const options: Electron.SaveDialogOptions = {
           title: 'Salvar Projeto do Boletim Oficial (.bo)',
-          defaultPath: `edicao_${edition}.bo`,
+          defaultPath: lastProjectDir ? join(lastProjectDir, defaultFileName) : defaultFileName,
           filters: [{ name: 'Projeto Boletim Oficial (.bo)', extensions: ['bo'] }]
         }
         const dialogResult = win
@@ -306,6 +392,7 @@ export function registerIpcHandlers(): void {
 
       assertAllowedExtension(targetPath, ['.bo'])
       saveBoPackage(request.project, targetPath, app.getVersion())
+      rememberLastProjectDir(targetPath)
       removeRecoveryFile()
       logger.info('project', 'Projeto .bo salvo com escrita atômica', { targetPath })
       return { canceled: false, filePath: targetPath }
@@ -314,8 +401,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.PROJECT_LOAD, async (event): Promise<ProjectLoadResult> => {
     const win = getParentWindow(event.sender)
+    const lastProjectDir = getLastProjectDir()
     const options: Electron.OpenDialogOptions = {
       title: 'Abrir Projeto do Boletim Oficial',
+      ...(lastProjectDir ? { defaultPath: lastProjectDir } : {}),
       filters: [
         { name: 'Projeto Boletim Oficial (.bo)', extensions: ['bo'] },
         { name: 'Projeto Legado (.boletim.json)', extensions: ['boletim.json', 'json'] }
@@ -331,6 +420,7 @@ export function registerIpcHandlers(): void {
     }
 
     const filePath = dialogResult.filePaths[0]
+    rememberLastProjectDir(filePath)
     logger.info('project', 'Carregando projeto do disco', { filePath })
     return loadProjectFileFromDisk(filePath)
   })
@@ -339,8 +429,20 @@ export function registerIpcHandlers(): void {
     IPC_CHANNELS.PROJECT_LOAD_BY_PATH,
     async (_event, filePath: string): Promise<ProjectLoadResult> => {
       assertAllowedExtension(filePath, ['.bo', '.json'])
+      rememberLastProjectDir(filePath)
       logger.info('project', 'Carregando projeto por caminho direto', { filePath })
       return loadProjectFileFromDisk(filePath)
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.PROJECT_INSPECT_RECENT,
+    (_event, filePaths: string[]): RecentProjectInfo[] => {
+      if (!Array.isArray(filePaths)) return []
+      return filePaths
+        .filter((p): p is string => typeof p === 'string' && p.length > 0)
+        .slice(0, 10)
+        .map((p) => inspectRecentProjectPath(p))
     }
   )
 
@@ -454,9 +556,11 @@ export function registerIpcHandlers(): void {
     async (event, request: ExportFinalRequest): Promise<ExportFinalResult> => {
       const win = getParentWindow(event.sender)
       const edition = request.metadata.editionNumber || 'final'
+      const lastExportDir = getLastExportDir()
+      const defaultFileName = `Boletim_Oficial_Edicao_${edition}.pdf`
       const options: Electron.SaveDialogOptions = {
         title: 'Exportar Boletim Oficial (PDF)',
-        defaultPath: `Boletim_Oficial_Edicao_${edition}.pdf`,
+        defaultPath: lastExportDir ? join(lastExportDir, defaultFileName) : defaultFileName,
         filters: [{ name: 'Documento PDF', extensions: ['pdf'] }]
       }
       const dialogResult = win
@@ -497,16 +601,21 @@ export function registerIpcHandlers(): void {
           }
         })
 
+        rememberLastExportDir(outputPath)
+        const fileSizeBytes = existsSync(outputPath) ? statSync(outputPath).size : undefined
+
         logger.info('export', 'Boletim Oficial exportado com sucesso', {
           outputPath,
           profile: request.profile,
-          usedGhostscript
+          usedGhostscript,
+          fileSizeBytes
         })
 
         return {
           canceled: false,
           filePath: outputPath,
-          usedGhostscript
+          usedGhostscript,
+          fileSizeBytes
         }
       } catch (error) {
         if (error instanceof ExportCanceledError) {

@@ -19,6 +19,7 @@ import { DocumentCard } from './DocumentCard'
 import { EditionConfigCard } from './EditionConfigCard'
 
 interface DocumentQueueProps {
+  side?: 'left' | 'right'
   metadata: EditionMetadata
   onChangeMetadata: (updated: EditionMetadata) => void
   onDateChange: (isoDate: string) => void
@@ -41,6 +42,7 @@ interface DocumentQueueProps {
 }
 
 export const DocumentQueue: React.FC<DocumentQueueProps> = ({
+  side = 'left',
   metadata,
   onChangeMetadata,
   onDateChange,
@@ -111,7 +113,11 @@ export const DocumentQueue: React.FC<DocumentQueueProps> = ({
     structureParts.length > 0 ? structureParts.join(' + ') : 'Somente atos oficiais'
 
   return (
-    <section className="flex h-full flex-col border-r border-slate-200 bg-slate-50/70 dark:border-zinc-800 dark:bg-zinc-950">
+    <section
+      className={`flex h-full flex-col ${
+        side === 'right' ? 'border-l' : 'border-r'
+      } border-slate-200 bg-slate-50/70 dark:border-zinc-800 dark:bg-zinc-950`}
+    >
       {/* Bloco Configuração da Edição */}
       <div className="shrink-0 p-4 pb-3">
         <EditionConfigCard
@@ -154,7 +160,7 @@ export const DocumentQueue: React.FC<DocumentQueueProps> = ({
           <button
             type="button"
             onClick={onAddFilesClick}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1e293b] px-3 text-xs font-semibold text-white shadow-2xs transition hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-ink-slate px-3 text-xs font-semibold text-white shadow-2xs transition hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-blue-600/60 focus-visible:outline-none dark:bg-blue-600 dark:hover:bg-blue-500"
           >
             <Plus className="h-3.5 w-3.5" />
             Adicionar PDFs
@@ -179,7 +185,7 @@ export const DocumentQueue: React.FC<DocumentQueueProps> = ({
             : 'border-slate-300 bg-white/80 text-slate-600 hover:border-slate-400 hover:bg-white dark:border-zinc-700 dark:bg-zinc-900/60 dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:bg-zinc-900'
         }`}
       >
-        <UploadCloud className="h-4 w-4 shrink-0 text-slate-400 dark:text-zinc-500" />
+        <UploadCloud aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-500 dark:text-zinc-400" />
         <span className="text-xs font-medium">
           Arraste PDFs do Explorer aqui ou{' '}
           <span className="font-semibold text-blue-800 underline underline-offset-2 dark:text-blue-400">

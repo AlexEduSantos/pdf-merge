@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { arrayMove } from '@dnd-kit/sortable'
 import { AlertTriangle, CheckCircle2, Loader2, RotateCcw, X } from 'lucide-react'
 import {
@@ -10,22 +10,18 @@ import {
   type ExportProgress,
   type ImportedPdfInfo,
   type LayoutConfig,
+  type RecentProjectInfo,
   type RecoveryInfo,
   type SystemHealthReport,
   type ThemePreference
 } from '@shared/types'
-import {
-  AboutModal,
-  CategoriesModal,
-  GuideModal,
-  HealthModal,
-  LayoutModal,
-  ShortcutsModal,
-  type ActiveModal
-} from './components/AppModals'
+import type { ActiveModal } from './components/AppModals'
 import { DocumentQueue } from './components/DocumentQueue'
 import { LivePreview } from './components/LivePreview'
-import { TopMenuBar } from './components/TopMenuBar'
+import { TopMenuBar, type WorkspaceLayout } from './components/TopMenuBar'
+import { WelcomeScreen } from './components/WelcomeScreen'
+
+const LazyAppModalHost = lazy(() => import('./components/AppModals'))
 import {
   buildMunicipalityHeaderText,
   computeQueuePagination,
@@ -37,19 +33,24 @@ import {
 const THEME_STORAGE_KEY = 'boletim-theme-preference'
 const RECENT_PROJECTS_KEY = 'boletim-recent-projects'
 const CATEGORIES_STORAGE_KEY = 'boletim-categories-order'
+const WORKSPACE_LAYOUT_KEY = 'boletim-workspace-layout'
 const MAX_HISTORY = 40
 
-function createInitialMetadata(editionNumber = '2001'): EditionMetadata {
+function createInitialMetadata(editionNumber = '2001', isComplementary = false): EditionMetadata {
   const publicationDate = getTodayIsoDate()
   const formattedDate = formatIsoDateToPortuguese(publicationDate)
   return {
     editionNumber,
     publicationDate,
     formattedDate,
-    municipalityHeaderText: buildMunicipalityHeaderText(formattedDate, editionNumber, false),
+    municipalityHeaderText: buildMunicipalityHeaderText(
+      formattedDate,
+      editionNumber,
+      isComplementary
+    ),
     includeCover: true,
     includeToc: true,
-    isComplementary: false
+    isComplementary
   }
 }
 
@@ -59,6 +60,19 @@ function getNextEditionNumber(current: string): string {
     return String(parsed + 1)
   }
   return '2001'
+}
+
+function getInitialWorkspaceLayout(): WorkspaceLayout {
+  const stored = window.localStorage.getItem(WORKSPACE_LAYOUT_KEY)
+  if (stored === 'tools-left' || stored === 'tools-right') {
+    return stored
+  }
+  return 'tools-left'
+}
+
+function formatBytesToMb(bytes?: number): string {
+  if (!bytes || bytes <= 0) return ''
+  return `${(bytes / (1024 * 1024)).toFixed(2).replace('.', ',')} MB`
 }
 
 function getInitialTheme(): ThemePreference {
@@ -106,11 +120,14 @@ function toDocumentItems(items: ImportedPdfInfo[], defaultCategory: string): Doc
 }
 
 export function App(): React.JSX.Element {
+  const [view, setView] = useState<'welcome' | 'editor'>('welcome')
+  const [workspaceLayout, setWorkspaceLayout] = useState<WorkspaceLayout>(getInitialWorkspaceLayout)
   const [metadata, setMetadata] = useState<EditionMetadata>(() => createInitialMetadata())
   const [documents, setDocuments] = useState<DocumentItem[]>([])
   const [categories, setCategories] = useState<string[]>(getInitialCategories)
   const [projectFilePath, setProjectFilePath] = useState<string | undefined>(undefined)
   const [recentProjects, setRecentProjects] = useState<string[]>(getInitialRecentProjects)
+  const [recentProjectsInfo, setRecentProjectsInfo] = useState<RecentProjectInfo[]>([])
   const [isDirty, setIsDirty] = useState(false)
   const [theme, setTheme] = useState<ThemePreference>(getInitialTheme)
 
@@ -133,6 +150,7 @@ export function App(): React.JSX.Element {
   const [layoutConfig, setLayoutConfig] = useState<LayoutConfig | null>(null)
   const [activeModal, setActiveModal] = useState<ActiveModal>(null)
   const [healthReport, setHealthReport] = useState<SystemHealthReport | null>(null)
+  const [appVersion, setAppVersion] = useState<string>('1.0.0')
 
   // Exportação, recuperação e banner
   const [isExporting, setIsExporting] = useState(false)
@@ -140,6 +158,7 @@ export function App(): React.JSX.Element {
   const [statusBanner, setStatusBanner] = useState<string | null>(null)
   const [recoveryInfo, setRecoveryInfo] = useState<RecoveryInfo | null>(null)
   const createdAtRef = useRef<string>(new Date().toISOString())
+  const cancelExportBtnRef = useRef<HTMLButtonElement | null>(null)
 
   const includeCover = metadata.includeCover ?? true
   const includeToc = metadata.includeToc ?? true
@@ -154,13 +173,68 @@ export function App(): React.JSX.Element {
     [documents]
   )
 
-  // Carrega layout.config.json inicial (para guias de margem e modal de layout)
+  const latestEditionNumber = useMemo(() => {
+    for (const item of recentProjectsInfo) {
+      const parsed = parseInt(item.editionNumber.trim(), 10)
+      if (!Number.isNaN(parsed) && parsed > 0) {
+        return String(parsed)
+      }
+    }
+    return '2001'
+  }, [recentProjectsInfo])
+
+  const suggestedEditionNumber = useMemo(() => {
+    let highest = 0
+    for (const item of recentProjectsInfo) {
+      const parsed = parseInt(item.editionNumber.trim(), 10)
+      if (!Number.isNaN(parsed) && parsed > highest) {
+        highest = parsed
+      }
+    }
+    return highest > 0 ? String(highest + 1) : '2001'
+  }, [recentProjectsInfo])
+
+  // Persiste posição escolhida para os painéis (Ferramentas vs. Preview)
+  useEffect(() => {
+    window.localStorage.setItem(WORKSPACE_LAYOUT_KEY, workspaceLayout)
+  }, [workspaceLayout])
+
+  // Inspeciona manifest.json dos projetos recentes para exibir metadados na Tela Inicial
+  useEffect(() => {
+    let active = true
+    if (recentProjects.length === 0) {
+      setRecentProjectsInfo([])
+      return
+    }
+    void window.boletimApi
+      .inspectRecentProjects(recentProjects)
+      .then((infos) => {
+        if (active) setRecentProjectsInfo(infos)
+      })
+      .catch(() => {
+        if (active) setRecentProjectsInfo([])
+      })
+    return () => {
+      active = false
+    }
+  }, [recentProjects])
+
+  // Carrega layout.config.json, integridade inicial e versão real do aplicativo na inicialização
   useEffect(() => {
     void window.boletimApi
       .getLayoutConfig()
       .then(setLayoutConfig)
       .catch(() => {
         // Ignora erro se indisponível
+      })
+    void window.boletimApi
+      .checkSystemHealth()
+      .then((report) => {
+        setHealthReport(report)
+        if (report.appVersion) setAppVersion(report.appVersion)
+      })
+      .catch(() => {
+        // Mantém fallback
       })
   }, [])
 
@@ -285,13 +359,14 @@ export function App(): React.JSX.Element {
     }
   }, [metadata, pagination.documents, includeCover, includeToc])
 
-  // Atualiza preview automaticamente com debounce ao alterar metadados ou documentos
+  // Atualiza preview automaticamente com debounce ao alterar metadados ou documentos no editor
   useEffect(() => {
+    if (view !== 'editor') return
     const timer = window.setTimeout(() => {
       void refreshPreview()
     }, 350)
     return () => window.clearTimeout(timer)
-  }, [refreshPreview])
+  }, [view, refreshPreview])
 
   // Escuta progresso de exportação do Main Process
   useEffect(() => {
@@ -299,6 +374,25 @@ export function App(): React.JSX.Element {
       setExportProgress(progress)
     })
   }, [])
+
+  // Mantém foco preso no modal de progresso durante exportação e restaura ao concluir
+  useEffect(() => {
+    if (!isExporting) return
+    const previousFocus = document.activeElement as HTMLElement | null
+    cancelExportBtnRef.current?.focus()
+
+    const handleTrapTab = (e: KeyboardEvent): void => {
+      if (e.key === 'Tab') {
+        e.preventDefault()
+        cancelExportBtnRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', handleTrapTab)
+    return () => {
+      window.removeEventListener('keydown', handleTrapTab)
+      previousFocus?.focus()
+    }
+  }, [isExporting])
 
   const handleChangeMetadata = useCallback((updated: EditionMetadata) => {
     setMetadata(updated)
@@ -474,6 +568,7 @@ export function App(): React.JSX.Element {
       setProjectFilePath(filePath)
       setIsDirty(markDirty)
       setRecoveryInfo(null)
+      setView('editor')
       if (filePath) {
         recordRecentProject(filePath)
       }
@@ -492,25 +587,96 @@ export function App(): React.JSX.Element {
     [recordRecentProject]
   )
 
-  const handleNewProject = useCallback((): void => {
+  const handleNewProject = useCallback(
+    (isComplementary = false): void => {
+      if (
+        view === 'editor' &&
+        isDirty &&
+        !window.confirm('Existem alterações não salvas. Deseja iniciar uma nova edição em branco?')
+      ) {
+        return
+      }
+      const nextEdition = isComplementary
+        ? view === 'editor'
+          ? metadata.editionNumber || latestEditionNumber
+          : latestEditionNumber
+        : view === 'editor'
+          ? getNextEditionNumber(metadata.editionNumber)
+          : suggestedEditionNumber
+      createdAtRef.current = new Date().toISOString()
+      setMetadata(createInitialMetadata(nextEdition, isComplementary))
+      setDocuments([])
+      setPastDocs([])
+      setFutureDocs([])
+      setSelectedDocumentId(null)
+      setCurrentPage(1)
+      setProjectFilePath(undefined)
+      setIsDirty(false)
+      setView('editor')
+      setStatusBanner(
+        isComplementary
+          ? `Nova edição complementar iniciada (Edição nº ${nextEdition} - Complementar).`
+          : `Nova edição iniciada (Edição nº ${nextEdition}).`
+      )
+    },
+    [view, isDirty, metadata.editionNumber, latestEditionNumber, suggestedEditionNumber]
+  )
+
+  const handleGoToWelcome = useCallback((): void => {
+    if (view === 'welcome') return
     if (
       isDirty &&
-      !window.confirm('Existem alterações não salvas. Deseja iniciar uma nova edição em branco?')
+      !window.confirm(
+        'Existem alterações não salvas. Deseja descartá-las e voltar para a Tela Inicial?'
+      )
     ) {
       return
     }
-    const nextEdition = getNextEditionNumber(metadata.editionNumber)
-    createdAtRef.current = new Date().toISOString()
-    setMetadata(createInitialMetadata(nextEdition))
-    setDocuments([])
-    setPastDocs([])
-    setFutureDocs([])
-    setSelectedDocumentId(null)
-    setCurrentPage(1)
-    setProjectFilePath(undefined)
     setIsDirty(false)
-    setStatusBanner(`Nova edição iniciada (Edição nº ${nextEdition}).`)
-  }, [isDirty, metadata.editionNumber])
+    setPreviewBytes(null)
+    setStatusBanner(null)
+    setView('welcome')
+  }, [view, isDirty])
+
+  const handleUseRecentAsBase = useCallback(
+    async (filePath: string): Promise<void> => {
+      const result = await window.boletimApi.loadProjectByPath(filePath)
+      if (result.canceled || !result.project) {
+        setStatusBanner(`Arquivo de projeto não encontrado: ${filePath}`)
+        return
+      }
+
+      const sourceProject = result.project
+      if (sourceProject.categoryOrder && sourceProject.categoryOrder.length > 0) {
+        setCategories(sourceProject.categoryOrder)
+        window.localStorage.setItem(
+          CATEGORIES_STORAGE_KEY,
+          JSON.stringify(sourceProject.categoryOrder)
+        )
+      }
+
+      const nextEdition = suggestedEditionNumber
+      const freshMeta = createInitialMetadata(nextEdition, false)
+      createdAtRef.current = new Date().toISOString()
+      setMetadata({
+        ...freshMeta,
+        includeCover: sourceProject.metadata.includeCover ?? true,
+        includeToc: sourceProject.metadata.includeToc ?? true
+      })
+      setDocuments([])
+      setPastDocs([])
+      setFutureDocs([])
+      setSelectedDocumentId(null)
+      setCurrentPage(1)
+      setProjectFilePath(undefined)
+      setIsDirty(false)
+      setView('editor')
+      setStatusBanner(
+        `Estrutura da Edição ${sourceProject.metadata.editionNumber} aplicada à nova Edição ${nextEdition}.`
+      )
+    },
+    [suggestedEditionNumber]
+  )
 
   const handleSaveProject = useCallback(
     async (saveAs = false): Promise<boolean> => {
@@ -586,10 +752,12 @@ export function App(): React.JSX.Element {
           profile
         })
         if (!result.canceled && result.filePath) {
+          const sizeLabel = formatBytesToMb(result.fileSizeBytes)
+          const sizeSuffix = sizeLabel ? ` (${sizeLabel})` : ''
           const gsNote = result.usedGhostscript
             ? ''
-            : ' (sem Ghostscript: composição direta pdf-lib)'
-          setStatusBanner(`PDF exportado com sucesso${gsNote}: ${result.filePath}`)
+            : ' — sem Ghostscript: composição direta pdf-lib'
+          setStatusBanner(`PDF exportado com sucesso${sizeSuffix}${gsNote}: ${result.filePath}`)
         }
       } catch (err) {
         setStatusBanner(
@@ -706,6 +874,7 @@ export function App(): React.JSX.Element {
         target?.isContentEditable
 
       if (event.key === 'F5') {
+        if (view !== 'editor') return
         event.preventDefault()
         void refreshPreview()
         return
@@ -716,11 +885,17 @@ export function App(): React.JSX.Element {
 
       if (key === 'n') {
         event.preventDefault()
-        handleNewProject()
+        handleNewProject(false)
+        return
       } else if (key === 'o') {
         event.preventDefault()
         void handleOpenProject()
-      } else if (key === 's') {
+        return
+      }
+
+      if (view !== 'editor') return
+
+      if (key === 's') {
         event.preventDefault()
         void handleSaveProject(event.shiftKey)
       } else if (key === 'i') {
@@ -759,6 +934,7 @@ export function App(): React.JSX.Element {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [
+    view,
     refreshPreview,
     handleNewProject,
     handleOpenProject,
@@ -777,6 +953,7 @@ export function App(): React.JSX.Element {
   return (
     <div className="flex h-screen flex-col bg-slate-100 text-slate-900 dark:bg-zinc-950 dark:text-zinc-100">
       <TopMenuBar
+        isWelcomeView={view === 'welcome'}
         editionNumber={metadata.editionNumber}
         projectFilePath={projectFilePath}
         isDirty={isDirty}
@@ -788,10 +965,12 @@ export function App(): React.JSX.Element {
         canUndo={pastDocs.length > 0}
         canRedo={futureDocs.length > 0}
         showGuides={showGuides}
+        workspaceLayout={workspaceLayout}
         recentProjects={recentProjects}
         theme={theme}
         onChangeTheme={setTheme}
-        onNewProject={handleNewProject}
+        onGoToWelcome={handleGoToWelcome}
+        onNewProject={() => handleNewProject(false)}
         onOpenProject={() => void handleOpenProject()}
         onOpenRecentProject={(fp) => void handleOpenRecentProject(fp)}
         onClearRecentProjects={clearRecentProjects}
@@ -815,6 +994,7 @@ export function App(): React.JSX.Element {
         onFitToScreen={() => setFitRequestNonce((n) => n + 1)}
         onZoomReset100={() => setZoom(1)}
         onToggleGuides={() => setShowGuides((g) => !g)}
+        onChangeWorkspaceLayout={setWorkspaceLayout}
         onRefreshPreview={() => void refreshPreview()}
         onOpenShortcutsModal={() => setActiveModal('shortcuts')}
         onOpenGuideModal={() => setActiveModal('guide')}
@@ -824,10 +1004,13 @@ export function App(): React.JSX.Element {
         onOpenAboutModal={() => setActiveModal('about')}
       />
 
-      {recoveryInfo?.exists && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-200">
+      {view === 'editor' && recoveryInfo?.exists && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-200"
+        >
           <span className="flex items-center gap-2 font-medium">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
             Sessão anterior interrompida detectada (Edição {recoveryInfo.editionNumber || '—'} •{' '}
             {recoveryInfo.documentCount ?? 0} ato(s)). Deseja restaurar?
           </span>
@@ -835,15 +1018,15 @@ export function App(): React.JSX.Element {
             <button
               type="button"
               onClick={() => void handleRestoreRecovery()}
-              className="inline-flex items-center gap-1 rounded-md bg-amber-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-800"
+              className="inline-flex items-center gap-1 rounded-md bg-amber-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-800 focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:outline-none"
             >
-              <RotateCcw className="h-3 w-3" />
+              <RotateCcw aria-hidden="true" className="h-3 w-3" />
               Restaurar sessão
             </button>
             <button
               type="button"
               onClick={() => void handleDiscardRecovery()}
-              className="rounded-md border border-amber-400/70 px-2.5 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:text-amber-200 dark:hover:bg-amber-900/50"
+              className="rounded-md border border-amber-400/70 px-2.5 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-100 focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:outline-none dark:border-amber-700 dark:text-amber-200 dark:hover:bg-amber-900/50"
             >
               Descartar
             </button>
@@ -852,144 +1035,194 @@ export function App(): React.JSX.Element {
       )}
 
       {statusBanner && (
-        <div className="flex items-center justify-between border-b border-blue-200 bg-blue-50 px-4 py-1.5 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-200">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-between border-b border-blue-200 bg-blue-50 px-4 py-1.5 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-200"
+        >
           <span className="flex items-center gap-2 font-medium">
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-blue-700 dark:text-blue-400" />
+            <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-blue-700 dark:text-blue-400" />
             {statusBanner}
           </span>
           <button
             type="button"
+            aria-label="Fechar aviso"
             onClick={() => setStatusBanner(null)}
-            className="rounded p-0.5 text-blue-700 hover:bg-blue-100 dark:text-blue-300 dark:hover:bg-blue-900/60"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-blue-700 hover:bg-blue-100 focus-visible:ring-2 focus-visible:ring-blue-600/60 focus-visible:outline-none dark:text-blue-300 dark:hover:bg-blue-900/60"
           >
-            <X className="h-3.5 w-3.5" />
+            <X aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {/* Split Workspace: Configuração + Fila à esquerda | Preview à direita */}
-      <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
-        <div className="min-h-0 lg:col-span-5 xl:col-span-4">
-          <DocumentQueue
-            metadata={metadata}
-            onChangeMetadata={handleChangeMetadata}
-            onDateChange={handleDateChange}
-            onEditionChange={handleEditionChange}
-            documents={pagination.documents}
+      {view === 'welcome' ? (
+        <WelcomeScreen
+          appVersion={healthReport?.appVersion ?? appVersion}
+          suggestedEditionNumber={suggestedEditionNumber}
+          recoveryInfo={recoveryInfo}
+          recentProjects={recentProjectsInfo}
+          healthReport={healthReport}
+          onNewOrdinaryEdition={() => handleNewProject(false)}
+          onNewComplementaryEdition={() => handleNewProject(true)}
+          onOpenProjectDialog={() => void handleOpenProject()}
+          onOpenRecentProject={(fp) => void handleOpenRecentProject(fp)}
+          onUseRecentAsBase={(fp) => void handleUseRecentAsBase(fp)}
+          onDropProjectFile={(fp) => void handleOpenRecentProject(fp)}
+          onRestoreRecovery={() => void handleRestoreRecovery()}
+          onDiscardRecovery={() => void handleDiscardRecovery()}
+          onOpenCategoriesModal={() => setActiveModal('categories')}
+          onOpenLayoutModal={() => setActiveModal('layout')}
+          onOpenHealthModal={() => void handleOpenHealthModal()}
+        />
+      ) : (
+        /* Split Workspace: Configuração + Fila e Preview com posição alternável */
+        <main className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12 lg:overflow-hidden">
+          <div
+            className={`lg:min-h-0 lg:col-span-5 xl:col-span-4 ${
+              workspaceLayout === 'tools-right' ? 'lg:order-2' : 'lg:order-1'
+            }`}
+          >
+            <DocumentQueue
+              side={workspaceLayout === 'tools-right' ? 'right' : 'left'}
+              metadata={metadata}
+              onChangeMetadata={handleChangeMetadata}
+              onDateChange={handleDateChange}
+              onEditionChange={handleEditionChange}
+              documents={pagination.documents}
+              categories={categories}
+              selectedDocumentId={selectedDocumentId}
+              onSelectDocument={handleSelectDocument}
+              includeCover={includeCover}
+              includeToc={includeToc}
+              tocPageCount={pagination.tocPageCount}
+              totalPages={pagination.totalPages}
+              onAddFilesClick={() => void handleAddFilesClick()}
+              onDropFiles={(paths) => void handleDropFiles(paths)}
+              onReorder={handleReorder}
+              onSortByCategory={handleSortByCategory}
+              onUpdateDocument={handleUpdateDocument}
+              onReplaceFile={(id) => void handleReplaceFile(id)}
+              onRemoveDocument={handleRemoveDocument}
+            />
+          </div>
+
+          <div
+            className={`min-h-[540px] lg:min-h-0 lg:col-span-7 xl:col-span-8 ${
+              workspaceLayout === 'tools-right' ? 'lg:order-1' : 'lg:order-2'
+            }`}
+          >
+            <LivePreview
+              pdfBytes={previewBytes}
+              isGenerating={isGeneratingPreview}
+              error={previewError}
+              includeCover={includeCover}
+              tocPageCount={pagination.tocPageCount}
+              documentsCount={documents.length}
+              currentPage={currentPage}
+              onChangePage={setCurrentPage}
+              zoom={zoom}
+              onChangeZoom={setZoom}
+              showGuides={showGuides}
+              layoutConfig={layoutConfig}
+              fitRequestNonce={fitRequestNonce}
+              onRefresh={() => void refreshPreview()}
+            />
+          </div>
+        </main>
+      )}
+
+      {/* Modais dos menus Editar / Ajuda (carregados sob demanda via React.lazy) */}
+      {activeModal && (
+        <Suspense fallback={null}>
+          <LazyAppModalHost
+            activeModal={activeModal}
             categories={categories}
-            selectedDocumentId={selectedDocumentId}
-            onSelectDocument={handleSelectDocument}
-            includeCover={includeCover}
-            includeToc={includeToc}
-            tocPageCount={pagination.tocPageCount}
-            totalPages={pagination.totalPages}
-            onAddFilesClick={() => void handleAddFilesClick()}
-            onDropFiles={(paths) => void handleDropFiles(paths)}
-            onReorder={handleReorder}
-            onSortByCategory={handleSortByCategory}
-            onUpdateDocument={handleUpdateDocument}
-            onReplaceFile={(id) => void handleReplaceFile(id)}
-            onRemoveDocument={handleRemoveDocument}
-          />
-        </div>
-
-        <div className="min-h-0 lg:col-span-7 xl:col-span-8">
-          <LivePreview
-            pdfBytes={previewBytes}
-            isGenerating={isGeneratingPreview}
-            error={previewError}
-            includeCover={includeCover}
-            tocPageCount={pagination.tocPageCount}
-            documentsCount={documents.length}
-            currentPage={currentPage}
-            onChangePage={setCurrentPage}
-            zoom={zoom}
-            onChangeZoom={setZoom}
-            showGuides={showGuides}
             layoutConfig={layoutConfig}
-            fitRequestNonce={fitRequestNonce}
-            onRefresh={() => void refreshPreview()}
+            healthReport={healthReport}
+            appVersion={healthReport?.appVersion ?? appVersion}
+            onSaveCategories={(updated) => {
+              setCategories(updated)
+              window.localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(updated))
+              if (view === 'editor') {
+                setIsDirty(true)
+              }
+            }}
+            onRetryLayoutLoad={() => {
+              void window.boletimApi
+                .getLayoutConfig()
+                .then(setLayoutConfig)
+                .catch(() => {
+                  // mantém fallback visível
+                })
+            }}
+            onSavedLayout={(updated) => {
+              setLayoutConfig(updated)
+              if (view === 'editor') {
+                void refreshPreview()
+              }
+            }}
+            onOpenLogs={() => void window.boletimApi.openLogsFolder()}
+            onClose={() => setActiveModal(null)}
           />
-        </div>
-      </main>
-
-      {/* Modais dos menus Editar / Ajuda */}
-      {activeModal === 'categories' && (
-        <CategoriesModal
-          categories={categories}
-          onSave={(updated) => {
-            setCategories(updated)
-            window.localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(updated))
-            setIsDirty(true)
-          }}
-          onClose={() => setActiveModal(null)}
-        />
-      )}
-
-      {activeModal === 'layout' && layoutConfig && (
-        <LayoutModal
-          initialConfig={layoutConfig}
-          onSaved={(updated) => {
-            setLayoutConfig(updated)
-            void refreshPreview()
-          }}
-          onClose={() => setActiveModal(null)}
-        />
-      )}
-
-      {activeModal === 'shortcuts' && <ShortcutsModal onClose={() => setActiveModal(null)} />}
-      {activeModal === 'guide' && <GuideModal onClose={() => setActiveModal(null)} />}
-      {activeModal === 'health' && (
-        <HealthModal
-          report={healthReport}
-          onOpenLogs={() => void window.boletimApi.openLogsFolder()}
-          onClose={() => setActiveModal(null)}
-        />
-      )}
-      {activeModal === 'about' && (
-        <AboutModal
-          version={healthReport?.appVersion ?? '1.0.0'}
-          onClose={() => setActiveModal(null)}
-        />
+        </Suspense>
       )}
 
       {/* Modal de Progresso de Exportação */}
-      {isExporting && exportProgress && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:border dark:border-zinc-800 dark:bg-zinc-900">
-            <div className="flex items-center gap-3">
-              <Loader2 className="h-5 w-5 animate-spin text-blue-700 dark:text-blue-400" />
-              <h3 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
-                Exportando Boletim Oficial
-              </h3>
-            </div>
-            <p className="mt-3 text-xs text-slate-600 dark:text-zinc-400">
-              {exportProgress.message}
-            </p>
-            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-zinc-800">
+      {isExporting && exportProgress && (() => {
+        const pct =
+          exportProgress.total > 0
+            ? Math.min(100, Math.round((exportProgress.current / exportProgress.total) * 100))
+            : 50
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="export-progress-title"
+              className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:border dark:border-zinc-800 dark:bg-zinc-900"
+            >
+              <div className="flex items-center gap-3">
+                <Loader2
+                  aria-hidden="true"
+                  className="h-5 w-5 motion-safe:animate-spin text-blue-700 dark:text-blue-400"
+                />
+                <h3
+                  id="export-progress-title"
+                  className="text-sm font-bold text-slate-900 dark:text-zinc-100"
+                >
+                  Exportando Boletim Oficial
+                </h3>
+              </div>
+              <p role="status" aria-live="polite" className="mt-3 text-xs text-slate-600 dark:text-zinc-400">
+                {exportProgress.message}
+              </p>
               <div
-                className="h-full bg-blue-700 transition-all duration-300 dark:bg-blue-500"
-                style={{
-                  width: `${
-                    exportProgress.total > 0
-                      ? Math.min(100, Math.round((exportProgress.current / exportProgress.total) * 100))
-                      : 50
-                  }%`
-                }}
-              />
-            </div>
-            <div className="mt-4 flex justify-end">
-              <button
-                type="button"
-                onClick={() => void window.boletimApi.cancelExport()}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                role="progressbar"
+                aria-label="Progresso da exportação do Boletim Oficial"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={pct}
+                className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-zinc-800"
               >
-                Cancelar Exportação
-              </button>
+                <div
+                  className="h-full bg-blue-700 transition-all duration-300 dark:bg-blue-500"
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+              <div className="mt-4 flex justify-end">
+                <button
+                  ref={cancelExportBtnRef}
+                  type="button"
+                  onClick={() => void window.boletimApi.cancelExport()}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-600/60 focus-visible:outline-none dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  Cancelar Exportação
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
     </div>
   )
 }

@@ -13,7 +13,7 @@ import type {
   TextPlacementConfig
 } from '@shared/types'
 import { calculateBottomCenterPlacement, PAGE_HEIGHT, PAGE_WIDTH } from './geometry'
-import { optimizePdfForProfile } from './optimizer'
+import { formatMegabytes, MAX_COMPACT_PDF_BYTES, optimizePdfForProfile } from './optimizer'
 import { cleanupTempDir, ExportCanceledError, sanitizePdf } from './sanitizer'
 import { calculateTwoPassLayout, TextWidthMeasurer } from './tocBuilder'
 import { moveFileAtomic, writeFileAtomic } from '../utils/atomicWrite'
@@ -394,20 +394,42 @@ export async function exportBoletimPdf(options: ExportOptions): Promise<void> {
 
     // Etapa 3: Otimização + Escrita Atômica no destino final
     if (!options.skipGhostscript) {
+      const optimizingMessage =
+        options.profile === 'compact'
+          ? 'Compactando PDF para limite máximo de 15 MB...'
+          : options.profile === 'web'
+            ? 'Otimizando PDF para Web (150 DPI)...'
+            : 'Otimizando PDF para Impressão (300 DPI)...'
+
       options.onProgress?.({
         stage: 'optimizing',
         current: 1,
         total: 1,
-        message:
-          options.profile === 'web'
-            ? 'Otimizando PDF para Web (150 DPI)...'
-            : 'Otimizando PDF para Impressão (300 DPI)...'
+        message: optimizingMessage
       })
       const optimizedTempPath = resolve(tempWorkDir, 'optimized-final.pdf')
-      await optimizePdfForProfile(composedTempPath, optimizedTempPath, options.profile, options.signal)
+      await optimizePdfForProfile(
+        composedTempPath,
+        optimizedTempPath,
+        options.profile,
+        options.signal,
+        (passIndex, totalPasses, presetLabel) => {
+          options.onProgress?.({
+            stage: 'optimizing',
+            current: passIndex,
+            total: totalPasses,
+            message: `${presetLabel} (limite 15 MB)...`
+          })
+        }
+      )
       if (options.signal?.aborted) throw new ExportCanceledError()
       moveFileAtomic(optimizedTempPath, options.outputPath)
     } else {
+      if (options.profile === 'compact' && composedBytes.byteLength > MAX_COMPACT_PDF_BYTES) {
+        throw new Error(
+          `Ghostscript ausente: o PDF gerado possui ${formatMegabytes(composedBytes.byteLength)}, acima do limite de 15 MB. Instale/restaure o Ghostscript para ativar a alta compressão.`
+        )
+      }
       writeFileAtomic(options.outputPath, composedBytes)
     }
 

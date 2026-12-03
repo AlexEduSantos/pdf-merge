@@ -10,6 +10,10 @@ files:
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json,vitest.config.ts}'
   - '!.specs/*'
+  - '!.agent/*'
+  - '!.impeccable/*'
+  - '!assets/references/*'
+  - '!{TODO.md,PRODUCT.md,DESIGN.md}'
 asarUnpack:
   - resources/**
 extraResources:

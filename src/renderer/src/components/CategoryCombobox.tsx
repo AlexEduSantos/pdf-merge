@@ -57,12 +57,22 @@ export const CategoryCombobox: React.FC<CategoryComboboxProps> = ({
       setCoords(null)
       return
     }
+    let rafId = 0
+    const scheduleUpdate = (): void => {
+      if (rafId) return
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0
+        updatePosition()
+      })
+    }
+
     updatePosition()
-    window.addEventListener('resize', updatePosition)
-    window.addEventListener('scroll', updatePosition, true)
+    window.addEventListener('resize', scheduleUpdate)
+    window.addEventListener('scroll', scheduleUpdate, true)
     return () => {
-      window.removeEventListener('resize', updatePosition)
-      window.removeEventListener('scroll', updatePosition, true)
+      if (rafId) window.cancelAnimationFrame(rafId)
+      window.removeEventListener('resize', scheduleUpdate)
+      window.removeEventListener('scroll', scheduleUpdate, true)
     }
   }, [open, updatePosition])
 
@@ -159,7 +169,7 @@ export const CategoryCombobox: React.FC<CategoryComboboxProps> = ({
           }}
           onKeyDown={handleKeyDown}
           placeholder="Categoria / Órgão"
-          className="h-full min-w-0 flex-1 bg-transparent px-2 text-xs font-medium text-slate-700 placeholder:text-slate-400 focus:outline-none dark:text-zinc-200 dark:placeholder:text-zinc-500"
+          className="h-full min-w-0 flex-1 bg-transparent px-2 text-xs font-medium text-slate-700 placeholder:text-slate-500 focus:outline-none dark:text-zinc-200 dark:placeholder:text-zinc-400"
         />
 
         <button
@@ -178,7 +188,7 @@ export const CategoryCombobox: React.FC<CategoryComboboxProps> = ({
               return next
             })
           }}
-          className="flex h-full items-center justify-center px-1.5 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300"
+          className="flex h-full items-center justify-center px-1.5 text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200"
         >
           <ChevronDown
             className={`h-3.5 w-3.5 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}

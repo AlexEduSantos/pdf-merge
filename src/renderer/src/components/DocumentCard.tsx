@@ -15,7 +15,7 @@ interface DocumentCardProps {
   onRemove: (id: string) => void
 }
 
-export const DocumentCard: React.FC<DocumentCardProps> = ({
+export const DocumentCard: React.FC<DocumentCardProps> = React.memo(({
   doc,
   categories,
   isSelected,
@@ -40,16 +40,20 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
         : `Págs. ${doc.startPage}–${doc.endPage}`
       : `${doc.pageCount} pág(s)`
 
+  const docLabel = doc.title.trim() || doc.fileName
+
   return (
-    <div
+    <article
       ref={setNodeRef}
       style={style}
+      aria-label={docLabel}
+      aria-current={isSelected ? 'true' : undefined}
       onClick={() => onSelect(doc)}
       className={`cursor-pointer rounded-xl border bg-white p-3 transition dark:bg-zinc-900 ${
         isDragging
           ? 'z-20 border-blue-500 opacity-90 shadow-lg'
           : isSelected
-            ? 'border-[#1e293b] ring-1 ring-[#1e293b]/15 shadow-xs dark:border-blue-500 dark:ring-blue-500/20'
+            ? 'border-ink-slate ring-1 ring-ink-slate/15 shadow-xs dark:border-blue-500 dark:ring-blue-500/20'
             : 'border-slate-200/90 hover:border-slate-300 shadow-2xs dark:border-zinc-800 dark:hover:border-zinc-700'
       } ${doc.fileMissing ? 'border-amber-400 bg-amber-50/40 dark:border-amber-600/70 dark:bg-amber-950/20' : ''}`}
     >
@@ -60,14 +64,16 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
           {...attributes}
           {...listeners}
           onClick={(e) => e.stopPropagation()}
+          aria-label={`Reordenar ${docLabel}`}
           title="Arrastar para reordenar"
-          className="-ml-1 cursor-grab rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 active:cursor-grabbing dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-300"
+          className="-ml-1 inline-flex h-7 w-7 shrink-0 touch-none cursor-grab items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-blue-600/60 focus-visible:outline-none active:cursor-grabbing dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
         >
-          <GripVertical className="h-4 w-4" />
+          <GripVertical aria-hidden="true" className="h-4 w-4" />
         </button>
 
         <input
           type="text"
+          aria-label={`Título do documento ${doc.fileName}`}
           value={doc.title}
           onChange={(e) => onUpdate(doc.id, { title: e.target.value })}
           onFocus={() => onSelect(doc)}
@@ -120,6 +126,7 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
       <div className="mt-2">
         <textarea
           rows={2}
+          aria-label={`Ementa do documento ${docLabel}`}
           value={doc.description ?? ''}
           onChange={(e) => onUpdate(doc.id, { description: e.target.value })}
           onFocus={() => onSelect(doc)}
@@ -130,7 +137,10 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
 
       {/* Rodapé do card: contagem de páginas + ações */}
       <div className="mt-1.5 flex items-center justify-between border-t border-slate-100 pt-2 dark:border-zinc-800">
-        <span className="truncate text-[11px] text-slate-400 dark:text-zinc-500" title={doc.filePath}>
+        <span
+          className="truncate text-[11px] text-slate-500 dark:text-zinc-400"
+          title={doc.filePath}
+        >
           {doc.pageCount} {doc.pageCount === 1 ? 'página anexada' : 'páginas anexadas'} •{' '}
           {doc.fileName}
         </span>
@@ -139,22 +149,25 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
           <button
             type="button"
             onClick={() => onReplaceFile(doc.id)}
+            aria-label={`Substituir arquivo PDF de ${docLabel}`}
             title="Substituir arquivo PDF mantendo posição e textos"
-            className="rounded p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-blue-600/60 focus-visible:outline-none dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
 
           <button
             type="button"
             onClick={() => onRemove(doc.id)}
+            aria-label={`Remover ${docLabel} da fila`}
             title="Remover da fila"
-            className="rounded p-1 text-slate-400 transition hover:bg-red-50 hover:text-red-600 dark:text-zinc-500 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-500 transition hover:bg-red-50 hover:text-red-600 focus-visible:ring-2 focus-visible:ring-red-600/60 focus-visible:outline-none dark:text-zinc-400 dark:hover:bg-red-950/40 dark:hover:text-red-400"
           >
-            <Trash2 className="h-3.5 w-3.5" />
+            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
-    </div>
+    </article>
   )
-}
+})
+DocumentCard.displayName = 'DocumentCard'

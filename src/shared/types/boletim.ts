@@ -103,11 +103,27 @@ export interface DiagnosticExportResult {
 }
 
 /**
+ * Metadados resumidos de um projeto recente lido do `manifest.json` sem extrair PDFs.
+ */
+export interface RecentProjectInfo {
+  filePath: string
+  exists: boolean
+  editionNumber: string
+  publicationDate?: string
+  formattedDate?: string
+  isComplementary: boolean
+  documentCount: number
+  totalPages: number
+  updatedAt?: string
+}
+
+/**
  * Perfil de exportação do PDF final.
  * - `web`: Otimizado ~150 DPI (/ebook) para publicação no portal
  * - `print`: Alta qualidade 300 DPI (/printer) para impressão
+ * - `compact`: Alta compressão progressiva garantindo arquivo final <= 15 MB
  */
-export type ExportProfile = 'web' | 'print'
+export type ExportProfile = 'web' | 'print' | 'compact'
 
 /**
  * Progresso emitido pelo Main Process durante a exportação final.
@@ -216,6 +232,7 @@ export const IPC_CHANNELS = {
   PROJECT_SAVE: 'project:save',
   PROJECT_LOAD: 'project:load',
   PROJECT_LOAD_BY_PATH: 'project:loadByPath',
+  PROJECT_INSPECT_RECENT: 'project:inspectRecent',
   PROJECT_AUTOSAVE: 'project:autosave',
   PROJECT_CHECK_RECOVERY: 'project:checkRecovery',
   PROJECT_RESTORE_RECOVERY: 'project:restoreRecovery',
@@ -283,6 +300,7 @@ export interface ExportFinalResult {
   canceled: boolean
   filePath?: string
   usedGhostscript: boolean
+  fileSizeBytes?: number
 }
 
 /**
@@ -295,6 +313,7 @@ export interface BoletimIpcApi {
   saveProject: (request: ProjectSaveRequest) => Promise<ProjectSaveResult>
   loadProject: () => Promise<ProjectLoadResult>
   loadProjectByPath: (filePath: string) => Promise<ProjectLoadResult>
+  inspectRecentProjects: (filePaths: string[]) => Promise<RecentProjectInfo[]>
   autosaveProject: (project: BoletimProject) => Promise<void>
   checkRecovery: () => Promise<RecoveryInfo>
   restoreRecovery: () => Promise<ProjectLoadResult>

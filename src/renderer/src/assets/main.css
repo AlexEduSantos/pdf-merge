@@ -2,6 +2,12 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --color-civic-navy: #18202c;
+  --color-ink-slate: #1e293b;
+  --color-canvas-desk: #cbd2d9;
+}
+
 html,
 body,
 #root {
@@ -42,4 +48,12 @@ html.dark * {
 
 .app-no-drag {
   -webkit-app-region: no-drag;
+}
+
+@media (pointer: coarse) {
+  [role='menuitem'],
+  [role='menuitemcheckbox'],
+  [role='menuitemradio'] {
+    min-height: 36px;
+  }
 }

@@ -259,7 +259,7 @@ export const LivePreview: React.FC<LivePreviewProps> = ({
   const isCoverPage = includeCover && currentPage === 1
 
   return (
-    <section className="flex h-full flex-col bg-[#cbd2d9] dark:bg-zinc-900">
+    <section className="flex h-full flex-col bg-canvas-desk dark:bg-zinc-900">
       {/* Barra de controles do Preview */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3.5 py-2 dark:border-zinc-800 dark:bg-zinc-950">
         {/* Esquerda: Âncoras + Navegação editável de página */}
@@ -309,7 +309,7 @@ export const LivePreview: React.FC<LivePreviewProps> = ({
                 }`}
               >
                 <span>Atos Oficiais</span>
-                <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800 dark:bg-blue-900/60 dark:text-blue-200">
+                <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[11px] font-semibold text-blue-800 tabular-nums dark:bg-blue-900/60 dark:text-blue-200">
                   {documentsCount} {documentsCount === 1 ? 'ato' : 'atos'}
                 </span>
               </button>
@@ -322,12 +322,13 @@ export const LivePreview: React.FC<LivePreviewProps> = ({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              aria-label="Página anterior"
               onClick={() => onChangePage(Math.max(1, currentPage - 1))}
               disabled={currentPage <= 1 || effectiveNumPages === 0}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-600/60 focus-visible:outline-none disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
               title="Página anterior"
             >
-              <ChevronLeft className="h-4 w-4" />
+              <ChevronLeft aria-hidden="true" className="h-4 w-4" />
             </button>
 
             <div className="flex items-center gap-1.5 text-xs text-slate-600 tabular-nums dark:text-zinc-300">
@@ -353,17 +354,22 @@ export const LivePreview: React.FC<LivePreviewProps> = ({
 
             <button
               type="button"
+              aria-label="Próxima página"
               onClick={() => onChangePage(Math.min(effectiveNumPages, currentPage + 1))}
               disabled={currentPage >= effectiveNumPages || effectiveNumPages === 0}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-600/60 focus-visible:outline-none disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
               title="Próxima página"
             >
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight aria-hidden="true" className="h-4 w-4" />
             </button>
           </div>
 
           {isGenerating && (
-            <span className="text-xs font-medium text-blue-600 dark:text-blue-400">
+            <span
+              role="status"
+              aria-live="polite"
+              className="text-xs font-medium text-blue-600 dark:text-blue-400"
+            >
               Atualizando...
             </span>
           )}
@@ -371,35 +377,37 @@ export const LivePreview: React.FC<LivePreviewProps> = ({
 
         {/* Direita: Zoom + Ajustar + Atualizar */}
         <div className="flex items-center gap-2">
-          <div className="inline-flex items-center gap-0.5 rounded-lg bg-slate-100 px-1 py-0.5 dark:bg-zinc-800/90">
+          <div className="inline-flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5 dark:bg-zinc-800/90">
             <button
               type="button"
+              aria-label="Diminuir zoom"
               onClick={() => onChangeZoom(Math.max(0.45, Number((zoom - 0.1).toFixed(2))))}
-              className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-600 hover:bg-white dark:text-zinc-300 dark:hover:bg-zinc-700"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-600 hover:bg-white focus-visible:ring-2 focus-visible:ring-blue-600/60 focus-visible:outline-none dark:text-zinc-300 dark:hover:bg-zinc-700"
               title="Diminuir zoom (Ctrl+-)"
             >
-              <Minus className="h-3.5 w-3.5" />
+              <Minus aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
             <span className="min-w-[42px] text-center text-xs font-semibold text-slate-700 tabular-nums dark:text-zinc-200">
               {Math.round(zoom * 100)}%
             </span>
             <button
               type="button"
+              aria-label="Aumentar zoom"
               onClick={() => onChangeZoom(Math.min(2, Number((zoom + 0.1).toFixed(2))))}
-              className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-600 hover:bg-white dark:text-zinc-300 dark:hover:bg-zinc-700"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-600 hover:bg-white focus-visible:ring-2 focus-visible:ring-blue-600/60 focus-visible:outline-none dark:text-zinc-300 dark:hover:bg-zinc-700"
               title="Aumentar zoom (Ctrl++)"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </div>
 
           <button
             type="button"
             onClick={fitPageToContainer}
-            className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-600/60 focus-visible:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
             title="Ajustar página à tela (Ctrl+0)"
           >
-            <Maximize2 className="h-3.5 w-3.5 text-slate-500 dark:text-zinc-400" />
+            <Maximize2 aria-hidden="true" className="h-3.5 w-3.5 text-slate-500 dark:text-zinc-400" />
             Ajustar
           </button>
 
@@ -407,10 +415,13 @@ export const LivePreview: React.FC<LivePreviewProps> = ({
             type="button"
             onClick={onRefresh}
             disabled={isGenerating}
-            className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-600/60 focus-visible:outline-none disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
             title="Atualizar pré-visualização (F5)"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${isGenerating ? 'animate-spin' : ''}`} />
+            <RefreshCw
+              aria-hidden="true"
+              className={`h-3.5 w-3.5 ${isGenerating ? 'motion-safe:animate-spin' : ''}`}
+            />
             Atualizar
           </button>
         </div>
@@ -441,7 +452,7 @@ export const LivePreview: React.FC<LivePreviewProps> = ({
                   className="absolute right-0 left-0 border-b border-dashed border-red-500/80 bg-red-500/5"
                   style={{ top: 0, height: `${(headerH / pageH) * 100}%` }}
                 >
-                  <span className="absolute right-1 bottom-0.5 rounded bg-red-600/85 px-1 text-[9px] font-semibold text-white">
+                  <span className="absolute right-1 bottom-0.5 rounded bg-red-600/90 px-1.5 py-0.5 text-[11px] font-semibold text-white">
                     Cabeçalho ({headerH} pt)
                   </span>
                 </div>
@@ -456,7 +467,7 @@ export const LivePreview: React.FC<LivePreviewProps> = ({
                     right: `${(marginRight / pageW) * 100}%`
                   }}
                 >
-                  <span className="absolute top-0.5 left-1 rounded bg-blue-600/85 px-1 text-[9px] font-semibold text-white">
+                  <span className="absolute top-0.5 left-1 rounded bg-blue-600/90 px-1.5 py-0.5 text-[11px] font-semibold text-white">
                     Área Útil (ContentBox)
                   </span>
                 </div>
@@ -464,8 +475,8 @@ export const LivePreview: React.FC<LivePreviewProps> = ({
             )}
           </div>
         ) : isGenerating ? (
-          <div className="flex flex-col items-center gap-3">
-            <div className="aspect-[210/297] w-[420px] max-w-full animate-pulse rounded-md bg-white/85 p-8 shadow-xl ring-1 ring-slate-400/30 dark:bg-zinc-800/80 dark:ring-zinc-700">
+          <div className="flex flex-col items-center gap-3" role="status" aria-live="polite">
+            <div className="aspect-[210/297] w-[420px] max-w-full motion-safe:animate-pulse rounded-md bg-white/85 p-8 shadow-xl ring-1 ring-slate-400/30 dark:bg-zinc-800/80 dark:ring-zinc-700">
               <div className="h-14 w-full rounded bg-slate-200/80 dark:bg-zinc-700/70" />
               <div className="mt-8 space-y-3">
                 <div className="h-4 w-2/5 rounded bg-slate-200/80 dark:bg-zinc-700/70" />

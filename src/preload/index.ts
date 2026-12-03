@@ -20,6 +20,8 @@ const boletimApi: BoletimIpcApi = {
   loadProject: () => ipcRenderer.invoke(IPC_CHANNELS.PROJECT_LOAD),
   loadProjectByPath: (filePath: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.PROJECT_LOAD_BY_PATH, filePath),
+  inspectRecentProjects: (filePaths: string[]) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PROJECT_INSPECT_RECENT, filePaths),
   autosaveProject: (project: BoletimProject) =>
     ipcRenderer.invoke(IPC_CHANNELS.PROJECT_AUTOSAVE, project),
   checkRecovery: () => ipcRenderer.invoke(IPC_CHANNELS.PROJECT_CHECK_RECOVERY),
